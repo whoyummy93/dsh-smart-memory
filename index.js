@@ -61,6 +61,7 @@ import {
   memoriesRoot,
   memoryPath,
   mergeCandidates,
+  migrateSecretsFile,
   normalizeSettings,
   projectKeyFromPath,
   projectLabel,
@@ -174,6 +175,7 @@ export class SmartMemoryService extends TypertRemoteService {
     this._seen = new WeakMap();
     this._aiBusy = false;
     this._lastAiError = "";
+    this._secretFilePath = "";
   }
 
   /** Cordis class-plugin initializer. */
@@ -443,9 +445,50 @@ export class SmartMemoryService extends TypertRemoteService {
     return this._settings;
   }
 
-  /** Resolved path of the human-readable secret env file. */
+  /**
+   * Resolved path of the human-readable secret env file. It follows the memory
+   * directory (`<storageRoot>/secrets.env`) unless `secrets.file` overrides it;
+   * an existing state-dir file is migrated on first use.
+   */
   secretFile() {
-    return resolveSecretsFile(this._settings, this._home);
+    if (this._secretFilePath) return this._secretFilePath;
+    let file = resolveSecretsFile(this._settings, this._home);
+    try {
+      const res = migrateSecretsFile(this._settings, this._home);
+      file = res.file;
+      if (res.migrated) {
+        this.writeLog(`secrets env moved into the memory directory: ${file}`);
+        this.ensureGitignore();
+      } else if (res.error) {
+        this.writeLog(`secrets env migration failed, still reading ${file}: ${res.error}`);
+      }
+    } catch (error) {
+      this.writeLog(`secrets env resolve failed: ${error && error.message}`);
+    }
+    this._secretFilePath = file;
+    return file;
+  }
+
+  /** Keep the vault's own git clean: never commit the credential env file. */
+  ensureGitignore() {
+    try {
+      const file = join(this._root, ".gitignore");
+      const want = ["secrets.env", "secrets.env.*"];
+      const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+      const lines = text.split(/\r?\n/).map((l) => l.trim());
+      const missing = want.filter((w) => !lines.includes(w));
+      if (!missing.length) return;
+      const addition =
+        (text && !text.endsWith("\n") ? "\n" : "") +
+        (text ? "" : "# dsh-smart-memory: 凭据文件不入库\n") +
+        missing.join("\n") +
+        "\n";
+      mkdirSync(this._root, { recursive: true });
+      appendFileSync(file, addition);
+      this.writeLog(`storage root .gitignore now excludes ${missing.join(", ")}`);
+    } catch (error) {
+      this.writeLog(`cannot update .gitignore in ${this._root}: ${error && error.message}`);
+    }
   }
 
   ensureStore() {
@@ -454,6 +497,7 @@ export class SmartMemoryService extends TypertRemoteService {
     } catch (error) {
       this.writeLog(`cannot create storage root ${this._root}: ${error && error.message}`);
     }
+    this.ensureGitignore();
   }
 
   entriesCached() {
@@ -2123,9 +2167,10 @@ export class SmartMemoryService extends TypertRemoteService {
       saveSettings(this._home, patch);
       this._settings = loadSettings(this._home, this._rowConfig);
       this._root = resolveStorageRoot(this._home, this._settings);
+      this._secretFilePath = "";
       this.ensureStore();
       this.invalidate();
-      this.writeLog(`settings updated: root=${this._root}`);
+      this.writeLog(`settings updated: root=${this._root} secrets=${this.secretFile()}`);
       const entries = this.entriesCached();
       return ok({
         settings: this._settings,
@@ -2143,6 +2188,8 @@ export class SmartMemoryService extends TypertRemoteService {
       saveSettings(this._home, { ...structuredClone(DEFAULT_SETTINGS), storageRoot: keepRoot });
       this._settings = loadSettings(this._home, this._rowConfig);
       this._root = resolveStorageRoot(this._home, this._settings);
+      this._secretFilePath = "";
+      this.ensureStore();
       this.invalidate();
       this.writeLog("settings reset to defaults");
       return ok({ settings: this._settings, root: this._root });

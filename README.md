@@ -71,7 +71,7 @@ Copy-Item -Recurse -Force <仓库绝对路径> $dst
    - 想和 Obsidian 共用就选到笔记库里的某个目录（例如 `<你的库>/6素材/AI记忆`，再让 `~/.dsh/memories` 指过去）
 3. 点「保存」，再点「重建索引」。
 
-运行时状态（设置、用量、秘钥）**不放在**记忆目录里，而是 `<DSH_HOME>/state/dsh-smart-memory/`，避免被 Obsidian 同步到手机。
+运行时状态（设置、用量、日志）**不放在**记忆目录里，而是 `<DSH_HOME>/state/dsh-smart-memory/`，避免被 Obsidian 同步到手机；唯一例外是秘钥表 `secrets.env`，它默认跟着记忆目录走（`<storageRoot>/secrets.env`），插件会顺带在该目录写一条 `.gitignore` 规则，保证凭据不会被提交或同步。
 
 ## 工具
 
@@ -138,14 +138,20 @@ Copy-Item -Recurse -Force <仓库绝对路径> $dst
 │       ├── MEMORY.md              # 该项目的索引（自动生成）
 │       └── memory_summary.md      # 摘要（自动生成）
 ├── archive/<project>/             # 归档，永远可恢复
+├── secrets.env                    # 人类可读的秘钥表（KEY=VALUE，默认跟着记忆目录）
+├── .gitignore                     # 自动写入 secrets.env 规则，凭据不入库
 └── memory_summary.md              # 只含 global 的摘要
 
 <DSH_HOME>/state/dsh-smart-memory/
 ├── settings.json                  # UI 设置（优先于插件行配置）
 ├── state.json                     # 用量、晋升、AI 调用计数
-├── curation.log                   # 维护日志
-└── secrets.env                    # 人类可读的秘钥表（KEY=VALUE）
+└── curation.log                   # 维护日志
 ```
+
+秘钥表默认落在记忆目录里（`<storageRoot>/secrets.env`），换存储目录时它跟着走；
+想分开放就在「设置 → 秘钥 → env 文件路径」填绝对路径。老版本留在
+`<DSH_HOME>/state/dsh-smart-memory/secrets.env` 的文件会在启动时自动搬进记忆目录
+（原文件改名为 `*.migrated-<时间戳>` 保留，不删除）。
 
 记忆文件示例：
 

@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, existsSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
-import { join, sep } from "node:path";
+import { join, sep, dirname } from "node:path";
 
 import {
   writeMemory, updateMemoryFlags, loadEntries, archiveEntry, restoreEntry, deleteMemoryFile,
@@ -26,6 +26,7 @@ import {
   loadSettings, saveSettings, settingsPath, atomicWriteText, readTextSafe, withStoreLock, isInside,
   renameWithRetry, sleepSync, projectLabel, projectKeyFromPath, localStamp, GLOBAL_PROJECT, MEMORY_TYPES,
   scanStoreSecrets, secretsOverview, __test__ as coreTest,
+  defaultSecretsFile, resolveSecretsFile, legacySecretsFile, migrateSecretsFile,
 } from "../memory-core.mjs";
 import {
   detectSecrets, redactText, readSecrets, writeSecrets, upsertSecret, secretRefs,
@@ -394,8 +395,32 @@ await test("secret env file is human readable and usage is tracked", (dir) => {
   assert.ok(reloaded.get([...store.keys()][0]).note.includes("first"), "human note survives a roundtrip");
 });
 
-await test("path helpers are cross-platform and reject reserved names", (dir) => {
-  assert.equal(sanitizeSegment("a/b:c"), "a-b-c");
+await test("secret env file follows the configured memory directory", (dir) => {
+  const root = join(dir, "vault");
+  const fakeHome = join(dir, "home");
+  const settings = normalizeSettings({ storageRoot: root }, fakeHome);
+  assert.equal(defaultSecretsFile(fakeHome, settings), join(root, SECRET_FILE), "默认落在记忆目录");
+  assert.equal(resolveSecretsFile(settings, fakeHome), join(root, SECRET_FILE));
+  assert.equal(resolveSecretsFile(normalizeSettings({}, fakeHome), fakeHome), join(fakeHome, "memories", SECRET_FILE));
+  const custom = normalizeSettings({ storageRoot: root, secrets: { file: join(dir, "creds", "own.env") } }, fakeHome);
+  assert.equal(resolveSecretsFile(custom, fakeHome), join(dir, "creds", "own.env"), "显式路径优先");
+
+  const legacy = legacySecretsFile(fakeHome);
+  mkdirSync(dirname(legacy), { recursive: true });
+  writeFileSync(legacy, "KEY=one\n");
+  const moved = migrateSecretsFile(settings, fakeHome);
+  assert.equal(moved.migrated, true);
+  assert.equal(readFileSync(moved.file, "utf8"), "KEY=one\n");
+  assert.equal(existsSync(legacy), false, "旧文件被改名保留，不是删除");
+
+  writeFileSync(moved.file, "KEY=two\n");
+  writeFileSync(legacy, "KEY=stale\n");
+  const again = migrateSecretsFile(settings, fakeHome);
+  assert.equal(again.migrated, false, "目标已存在时不覆盖活文件");
+  assert.equal(readFileSync(again.file, "utf8"), "KEY=two\n");
+});
+
+await test("path helpers are cross-platform and reject reserved names", (dir) => {  assert.equal(sanitizeSegment("a/b:c"), "a-b-c");
   assert.match(sanitizeSegment("CON"), /^CON[-_]$/);
   assert.match(sanitizeSegment("nul"), /^nul[-_]$/);
   assert.equal(sanitizeSegment("  "), "", "blank input has no fallback here");

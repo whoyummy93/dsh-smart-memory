@@ -42,6 +42,7 @@
 
 import {
   closeSync,
+  copyFileSync,
   existsSync,
   fsyncSync,
   mkdirSync,
@@ -370,15 +371,48 @@ export function logPath(home) {
   return join(stateDir(home), LOG_FILE);
 }
 
-/** Default secrets env file (outside the notebook vault on purpose). */
-export function defaultSecretsFile(home) {
+/**
+ * Default secrets env file: it lives next to the markdown store, i.e.
+ * `<storageRoot>/secrets.env`, so one directory setting owns both the memories
+ * and the credentials they reference. Empty `secrets.file` means this path.
+ */
+export function defaultSecretsFile(home, settings = null) {
+  const root = resolveStorageRoot(home, settings && typeof settings === "object" ? settings : { storageRoot: "" });
+  return join(root, SECRET_FILE);
+}
+
+/** Pre-0.2.2 location (`<DSH_HOME>/state/dsh-smart-memory/secrets.env`), migrate-only. */
+export function legacySecretsFile(home) {
   return join(stateDir(home), SECRET_FILE);
 }
 
-/** Settings override wins; relative paths resolve against `home`. */
+/** Settings override wins; empty falls back to `<storageRoot>/secrets.env`. */
 export function resolveSecretsFile(settings, home = resolveDshHome()) {
   const custom = String(settings?.secrets?.file || "").trim();
-  return custom ? expandRoot(custom, home) : defaultSecretsFile(home);
+  return custom ? expandRoot(custom, home) : defaultSecretsFile(home, settings);
+}
+
+/**
+ * Move an existing secret env file to the resolved location when it is not
+ * there yet (state dir -> storage root). The old file is renamed, never
+ * deleted, and the live target wins so edited values are not clobbered.
+ */
+export function migrateSecretsFile(settings, home = resolveDshHome()) {
+  const target = resolveSecretsFile(settings, home);
+  if (existsSync(target)) return { file: target, migrated: false };
+  const legacy = legacySecretsFile(home);
+  if (!existsSync(legacy) || resolve(legacy) === resolve(target)) return { file: target, migrated: false };
+  try {
+    mkdirSync(dirname(target), { recursive: true });
+    const backup = `${target}.bak-${Date.now()}`;
+    if (existsSync(backup)) rmSync(backup, { force: true });
+    copyFileSync(legacy, target);
+    renameSync(legacy, `${legacy}.migrated-${Date.now()}`);
+    return { file: target, migrated: true };
+  } catch (error) {
+    // Read from the old file instead of losing every registered secret.
+    return { file: legacy, migrated: false, error: String(error && error.message ? error.message : error) };
+  }
 }
 
 function isPlainObject(value) {

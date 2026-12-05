@@ -1222,7 +1222,7 @@ window.__ModuleLoader__.load({
               h(Btn, { key: "reset", danger: true, onClick: async () => { if (!window.confirm("恢复默认设置？记忆文件不会被删除，存储目录会保留。")) return; const res = unwrap(await props.remote.resetSettings({})); if (res.ok) { props.onSaved(res.value.settings); setNote("已恢复默认设置"); } else setError(errText(res.error)); } }, "重置"),
             ],
           },
-          h(Txt, { label: "记忆 Markdown 目录", value: s.storageRoot, onChange: set("", "storageRoot"), hint: "支持 ~、$HOME、%USERPROFILE% 等变量；默认为 <DSH_HOME>/memories" }),
+          h(Txt, { label: "记忆 Markdown 目录", value: s.storageRoot, onChange: set("", "storageRoot"), hint: "支持 ~、$HOME、%USERPROFILE% 等变量；默认为 <DSH_HOME>/memories。秘钥文件（secrets.env）默认也放在这个目录里，除非在“秘钥”面板另外指定" }),
           h(
             "div",
             { className: "sm-kv" },
@@ -1332,7 +1332,37 @@ window.__ModuleLoader__.load({
           h(Toggle, { label: "写入时自动脱敏", checked: Boolean(s.secrets.redactOnWrite), onChange: set("secrets", "redactOnWrite"), hint: "正文里的 token/密码替换为 {{secret:KEY}}" }),
           h(Toggle, { label: "启动时扫描存量记忆", checked: Boolean(s.secrets.autoScan), onChange: set("secrets", "autoScan") }),
           h(Toggle, { label: "memory_get 直接返回秘钥值", checked: Boolean(s.secrets.revealInGet), onChange: set("secrets", "revealInGet"), hint: "默认关闭：只返回占位符，避免把凭据写进对话" }),
-          h(Txt, { label: "env 文件路径（留空 = <DSH_HOME>/state/dsh-smart-memory/secrets.env）", value: s.secrets.file, onChange: set("secrets", "file") }),
+          h(
+            "div",
+            { style: { display: "grid", gridTemplateColumns: "1fr auto auto", gap: 8, alignItems: "end" } },
+            h(Txt, {
+              label: "env 文件路径（留空 = 记忆目录/secrets.env）",
+              value: s.secrets.file,
+              onChange: set("secrets", "file"),
+              hint: "留空即跟随“存储”里的记忆目录：记忆和凭据同目录，换路径只改一处",
+            }),
+            h(Btn, {
+              key: "sf",
+              onClick: async () => {
+                try {
+                  if (!props.pickDir) throw new Error("当前宿主没有目录选择器，请手动填写绝对路径");
+                  const dir = await props.pickDir();
+                  if (!dir) return;
+                  const sep = dir.includes("\\") ? "\\" : "/";
+                  set("secrets", "file")(dir.replace(/[\\/]+$/, "") + sep + "secrets.env");
+                } catch (error) {
+                  setError(String(error && error.message ? error.message : error));
+                }
+              },
+            }, "选择目录"),
+            h(Btn, { key: "sr", onClick: () => set("secrets", "file")("") }, "跟随记忆目录"),
+          ),
+          h(
+            "div",
+            { className: "sm-kv" },
+            h("div", { className: "sm-kv-key" }, "当前生效"),
+            h("div", { className: "sm-kv-val" }, String(s.secrets.file || "").trim() ? s.secrets.file : (props.root ? props.root.replace(/[\\/]+$/, "") + "\\secrets.env" : "<记忆目录>/secrets.env")),
+          ),
         ),
         h(
           Panel,

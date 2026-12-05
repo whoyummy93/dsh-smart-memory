@@ -300,7 +300,11 @@ body ─ detectSecrets ─► upsertSecret(相同值复用 KEY) ─► redactTex
 - `markUsage` 在每次写入/设置页刷新时重算引用，未被引用的条目保留但标注「未被引用」
 - `memory_get` 默认 `revealInGet: false`，正文里保留占位符；只有显式 `revealSecret` / `memory_secret get` 才展开
 - 存量记忆用 `memory_secret scan`（设置页「扫描存量」）批量脱敏；已含占位符的文本不会被重复处理
-- 建议把 `secrets.env` 排除在同步/版本库之外（本仓库的 `.gitignore` 已排除）
+- 默认位置跟记忆目录走：`<storageRoot>/secrets.env`（`resolveSecretsFile` 空值即此路径），
+  另有 `secrets.file` 可指定绝对路径；启动时 `migrateSecretsFile` 把旧位置
+  `<DSH_HOME>/state/dsh-smart-memory/secrets.env` 搬过来（原文件改名保留）
+- 搬运/首次创建时会往记忆目录补 `.gitignore`（`secrets.env`、`secrets.env.*`），
+  防止 Obsidian 同步或 git 把凭据带出去
 
 ## 11. 健壮性
 

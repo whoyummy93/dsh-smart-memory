@@ -138,6 +138,7 @@ await check("overview reports paths, defaults, counts and AI route", async () =>
   assert.equal(d.tools.registered, 6);
   assert.deepEqual(d.tools.skipped, []);
   assert.equal(d.tools.error, "");
+  assert.equal(d.secrets.file, join(dir, "store", "secrets.env"), "secret env file follows the memory directory");
 });
 
 await check("create / list / get / search / recallTest round-trip", async () => {
