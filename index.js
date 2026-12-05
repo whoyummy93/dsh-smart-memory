@@ -62,6 +62,7 @@ import {
   memoryPath,
   mergeCandidates,
   migrateSecretsFile,
+  recoverSecretsFromBackups,
   normalizeSettings,
   projectKeyFromPath,
   projectLabel,
@@ -464,6 +465,18 @@ export class SmartMemoryService extends TypertRemoteService {
       }
     } catch (error) {
       this.writeLog(`secrets env resolve failed: ${error && error.message}`);
+    }
+    try {
+      // An empty store is almost always a path/migration accident, not a
+      // deliberate wipe: pull the entries back from a snapshot next to it (or
+      // from the legacy state-dir file) before the next write persists emptiness.
+      const heal = recoverSecretsFromBackups(file, this._home);
+      if (heal.recovered) {
+        this.writeLog(`secrets env was empty, restored ${heal.keys} keys from ${heal.from}: ${file}`);
+        this.ensureGitignore();
+      }
+    } catch (error) {
+      this.writeLog(`secrets env recovery failed: ${error && error.message}`);
     }
     this._secretFilePath = file;
     return file;

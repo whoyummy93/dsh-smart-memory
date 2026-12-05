@@ -415,6 +415,65 @@ export function migrateSecretsFile(settings, home = resolveDshHome()) {
   }
 }
 
+/**
+ * Self-heal an emptied secret store.
+ *
+ * A reload that resolves the file to a path where no store exists yet (plugin
+ * downgraded, storage directory switched back, migration renamed the file away)
+ * leaves an empty store, and the first write then persists as an empty file —
+ * every registered credential looks lost. Before accepting an empty store, look
+ * for a snapshot next to it (`secrets.env.bak*`, `secrets.env.migrated-*`) or at
+ * the legacy state-dir path and restore the richest/latest one.
+ */
+export function recoverSecretsFromBackups(file, home = resolveDshHome()) {
+  let live;
+  try {
+    live = readSecrets(file);
+  } catch {
+    live = new Map();
+  }
+  if (live.size > 0) return { file, recovered: false, keys: live.size };
+  const base = basename(file);
+  const dir = dirname(file);
+  let names = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    names = [];
+  }
+  const candidates = names
+    .filter((name) => name !== base && name.startsWith(base) && !name.endsWith(".lock"))
+    .map((name) => join(dir, name));
+  const legacy = legacySecretsFile(home);
+  if (resolve(legacy) !== resolve(file) && existsSync(legacy)) candidates.push(legacy);
+  let best = null;
+  for (const candidate of candidates) {
+    let store;
+    try {
+      store = readSecrets(candidate);
+    } catch {
+      continue;
+    }
+    if (!store.size) continue;
+    let mtimeMs = 0;
+    try {
+      mtimeMs = statSync(candidate).mtimeMs;
+    } catch {
+      mtimeMs = 0;
+    }
+    if (!best || mtimeMs > best.mtimeMs || (mtimeMs === best.mtimeMs && store.size > best.store.size)) {
+      best = { from: candidate, store, mtimeMs };
+    }
+  }
+  if (!best) return { file, recovered: false, keys: 0 };
+  try {
+    writeSecrets(file, best.store, { now: Date.now() });
+    return { file, recovered: true, keys: best.store.size, from: best.from };
+  } catch (error) {
+    return { file, recovered: false, keys: 0, error: String(error && error.message ? error.message : error) };
+  }
+}
+
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

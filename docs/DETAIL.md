@@ -305,6 +305,9 @@ body ─ detectSecrets ─► upsertSecret(相同值复用 KEY) ─► redactTex
   `<DSH_HOME>/state/dsh-smart-memory/secrets.env` 搬过来（原文件改名保留）
 - 搬运/首次创建时会往记忆目录补 `.gitignore`（`secrets.env`、`secrets.env.*`），
   防止 Obsidian 同步或 git 把凭据带出去
+- `recoverSecretsFromBackups`：目标文件解析出 0 条时，扫同目录 `secrets.env.*` 快照 +
+  旧 state 目录，取内容最全/最新的一份写回；命中则记一条
+  `secrets env was empty, restored N keys from <源>`。空不会被当成"用户清空"直接落盘
 
 ## 11. 健壮性
 

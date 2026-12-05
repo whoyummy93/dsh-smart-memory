@@ -26,7 +26,7 @@ import {
   loadSettings, saveSettings, settingsPath, atomicWriteText, readTextSafe, withStoreLock, isInside,
   renameWithRetry, sleepSync, projectLabel, projectKeyFromPath, localStamp, GLOBAL_PROJECT, MEMORY_TYPES,
   scanStoreSecrets, secretsOverview, __test__ as coreTest,
-  defaultSecretsFile, resolveSecretsFile, legacySecretsFile, migrateSecretsFile,
+  defaultSecretsFile, resolveSecretsFile, legacySecretsFile, migrateSecretsFile, recoverSecretsFromBackups,
 } from "../memory-core.mjs";
 import {
   detectSecrets, redactText, readSecrets, writeSecrets, upsertSecret, secretRefs,
@@ -418,6 +418,39 @@ await test("secret env file follows the configured memory directory", (dir) => {
   const again = migrateSecretsFile(settings, fakeHome);
   assert.equal(again.migrated, false, "目标已存在时不覆盖活文件");
   assert.equal(readFileSync(again.file, "utf8"), "KEY=two\n");
+});
+
+await test("an emptied secret env file is restored from its snapshots", (dir) => {
+  const root = join(dir, "vault");
+  const fakeHome = join(dir, "home");
+  const settings = normalizeSettings({ storageRoot: root }, fakeHome);
+  mkdirSync(root, { recursive: true });
+  const live = join(root, SECRET_FILE);
+  const bak = `${live}.bak-1700000000000`;
+  writeFileSync(bak, "# snapshot\nALPHA=one\nBETA=two\n");
+  writeFileSync(live, "# dsh-smart-memory secrets\n");
+
+  const healed = recoverSecretsFromBackups(live, fakeHome);
+  assert.equal(healed.recovered, true, "空库应从快照恢复");
+  assert.equal(healed.keys, 2);
+  assert.equal(healed.from, bak);
+  assert.match(readFileSync(live, "utf8"), /ALPHA=one/);
+  assert.equal(readSecrets(live).size, 2);
+
+  const again = recoverSecretsFromBackups(live, fakeHome);
+  assert.equal(again.recovered, false, "有内容时不动活文件");
+  assert.equal(again.keys, 2);
+
+  // 新目录里既没有活文件也没有快照时，回退到旧 state 目录那份。
+  const fresh = join(dir, "vault2", SECRET_FILE);
+  const legacy = legacySecretsFile(fakeHome);
+  mkdirSync(dirname(legacy), { recursive: true });
+  writeFileSync(legacy, "GAMMA=three\n");
+  mkdirSync(dirname(fresh), { recursive: true });
+  const fromLegacy = recoverSecretsFromBackups(fresh, fakeHome);
+  assert.equal(fromLegacy.recovered, true);
+  assert.equal(fromLegacy.keys, 1);
+  assert.match(readFileSync(fresh, "utf8"), /GAMMA=three/);
 });
 
 await test("path helpers are cross-platform and reject reserved names", (dir) => {  assert.equal(sanitizeSegment("a/b:c"), "a-b-c");
