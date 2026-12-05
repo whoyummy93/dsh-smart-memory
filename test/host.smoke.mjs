@@ -279,6 +279,23 @@ await check("secrets env follows a storage directory change", async () => {
   assert.equal(value(await service.secrets()).file, join(dir, "store", "secrets.env"));
 });
 
+await check("secrets env also follows a custom secrets.file path", async () => {
+  const base = join(dir, "store", "secrets.env");
+  assert.equal(value(await service.secrets()).file, base);
+  const custom = join(dir, "creds", "own.env");
+  const res = value(await service.setSettings({ secrets: { file: custom } }));
+  assert.equal(value(await service.secrets()).file, custom, "自定义路径生效");
+  assert.ok(existsSync(custom), "秘钥表搬到自定义路径");
+  assert.ok(!existsSync(base), "旧文件改名保留");
+  // 再指回记忆目录：自定义那份跟着搬回来，键不丢
+  const back = value(await service.setSettings({ secrets: { file: "" } }));
+  assert.equal(value(await service.secrets()).file, base);
+  assert.ok(existsSync(base), "回到记忆目录");
+  const keys = value(await service.secrets()).entries.map((e) => e.key);
+  assert.ok(keys.length >= 1, "搬来搬去没丢键：" + keys.join(","));
+  assert.ok(res && back, "两次设置都成功");
+});
+
 await check("report and topics answer on a populated store", async () => {
   const rep = value(await service.report({ project: "demo" }));
   assert.match(rep.text, /记忆/);

@@ -1222,12 +1222,40 @@ window.__ModuleLoader__.load({
               h(Btn, { key: "reset", danger: true, onClick: async () => { if (!window.confirm("恢复默认设置？记忆文件不会被删除，存储目录会保留。")) return; const res = unwrap(await props.remote.resetSettings({})); if (res.ok) { props.onSaved(res.value.settings); setNote("已恢复默认设置"); } else setError(errText(res.error)); } }, "重置"),
             ],
           },
-          h(Txt, { label: "记忆 Markdown 目录", value: s.storageRoot, onChange: set("", "storageRoot"), hint: "支持 ~、$HOME、%USERPROFILE% 等变量；默认为 <DSH_HOME>/memories。秘钥文件（secrets.env）默认也放在这个目录里，除非在“秘钥”面板另外指定" }),
+          h(Txt, { label: "记忆 Markdown 目录", value: s.storageRoot, onChange: set("", "storageRoot"), hint: "支持 ~、$HOME、%USERPROFILE% 等变量；默认为 <DSH_HOME>/memories。秘钥文件（secrets.env）默认也放在这个目录里，除非在下面另填路径" }),
+          h(
+            "div",
+            { style: { display: "grid", gridTemplateColumns: "1fr auto auto", gap: 8, alignItems: "end" } },
+            h(Txt, {
+              label: "秘钥文件路径（留空 = 记忆目录/secrets.env）",
+              value: s.secrets.file,
+              onChange: set("secrets", "file"),
+              hint: "可以指到任意目录（独立凭据库、加密盘都行）；留空就跟着上面的记忆目录走",
+            }),
+            h(Btn, {
+              key: "pickSecret",
+              onClick: async () => {
+                setError("");
+                try {
+                  if (!props.pickDir) throw new Error("当前宿主没有目录选择器，请手动填写绝对路径");
+                  const dir = await props.pickDir();
+                  if (!dir) return;
+                  const sep = dir.includes("\\") ? "\\" : "/";
+                  set("secrets", "file")(dir.replace(/[\\/]+$/, "") + sep + "secrets.env");
+                } catch (error) {
+                  setError(String(error && error.message ? error.message : error));
+                }
+              },
+            }, "选择目录"),
+            h(Btn, { key: "followRoot", onClick: () => set("secrets", "file")("") }, "跟随记忆目录"),
+          ),
           h(
             "div",
             { className: "sm-kv" },
             h("div", { className: "sm-kv-key" }, "当前生效"),
             h("div", { className: "sm-kv-val" }, props.root || ""),
+            h("div", { className: "sm-kv-key" }, "秘钥文件"),
+            h("div", { className: "sm-kv-val" }, String(s.secrets.file || "").trim() ? s.secrets.file : (props.root ? props.root.replace(/[\\/]+$/, "") + "\\secrets.env" : "<记忆目录>/secrets.env")),
             h("div", { className: "sm-kv-key" }, "插件设置文件"),
             h("div", { className: "sm-kv-val" }, props.overviewPath || ""),
           ),

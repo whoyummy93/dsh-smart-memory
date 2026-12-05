@@ -308,6 +308,9 @@ body ─ detectSecrets ─► upsertSecret(相同值复用 KEY) ─► redactTex
 - `recoverSecretsFromBackups`：目标文件解析出 0 条时，扫同目录 `secrets.env.*` 快照 +
   旧 state 目录，取内容最全/最新的一份写回；命中则记一条
   `secrets env was empty, restored N keys from <源>`。空不会被当成"用户清空"直接落盘
+- `relocateSecrets(prev, next)`：`storageRoot` 或 `secrets.file` 变化后统一处理搬家——
+  目标不存在则复制 + 把旧文件改名 `*.migrated-<ts>`；目标已存在则只合并"对方没有的键"，
+  不覆盖已有值。`setSettings` 与 `resetSettings` 都走这一条
 
 ## 11. 健壮性
 

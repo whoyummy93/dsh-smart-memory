@@ -482,8 +482,47 @@ export class SmartMemoryService extends TypertRemoteService {
     return file;
   }
 
-  /** Keep the vault's own git clean: never commit the credential env file. */
-  ensureGitignore() {
+  /**
+   * Follow a change of the secret env location (`storageRoot` or `secrets.file`).
+   * The old file is copied to the new path and renamed `*.migrated-<ts>` so
+   * nothing is lost; when the new path already holds a store, keys that only
+   * exist in the old one are merged in without touching existing values.
+   */
+  relocateSecrets(prevSecret, nextSecret) {
+    if (!prevSecret || !nextSecret) return { moved: false };
+    if (resolve(prevSecret) === resolve(nextSecret)) return { moved: false };
+    if (!existsSync(prevSecret)) return { moved: false };
+    try {
+      mkdirSync(dirname(nextSecret), { recursive: true });
+      if (!existsSync(nextSecret)) {
+        copyFileSync(prevSecret, nextSecret);
+        renameSync(prevSecret, `${prevSecret}.migrated-${Date.now()}`);
+        this.writeLog(`secrets env followed the new location: ${prevSecret} -> ${nextSecret}`);
+        return { moved: true };
+      }
+      const prevStore = readSecrets(prevSecret);
+      const nextStore = readSecrets(nextSecret);
+      const seen = new Set([...nextStore.values()].map((e) => e.value));
+      let added = 0;
+      for (const entry of prevStore.values()) {
+        if (nextStore.has(entry.key) || seen.has(entry.value)) continue;
+        nextStore.set(entry.key, entry);
+        seen.add(entry.value);
+        added += 1;
+      }
+      if (added) {
+        writeSecrets(nextSecret, nextStore, { now: Date.now() });
+        this.writeLog(`secrets env merged ${added} keys from ${prevSecret} into ${nextSecret}`);
+      }
+      return { moved: false, merged: added };
+    } catch (error) {
+      this._secretFilePath = prevSecret;
+      this.writeLog(`secrets env did not follow the location change, still at ${prevSecret}: ${error && error.message}`);
+      return { moved: false, error: String(error && error.message ? error.message : error) };
+    }
+  }
+
+  /** Keep the vault's own git clean: never commit the credential env file. */  ensureGitignore() {
     try {
       const file = join(this._root, ".gitignore");
       const want = ["secrets.env", "secrets.env.*"];
@@ -2184,17 +2223,7 @@ export class SmartMemoryService extends TypertRemoteService {
       this._secretFilePath = "";
       this.ensureStore();
       const nextSecret = this.secretFile();
-      if (resolve(prevSecret) !== resolve(nextSecret) && !existsSync(nextSecret) && existsSync(prevSecret)) {
-        try {
-          mkdirSync(dirname(nextSecret), { recursive: true });
-          copyFileSync(prevSecret, nextSecret);
-          renameSync(prevSecret, `${prevSecret}.migrated-${Date.now()}`);
-          this.writeLog(`secrets env followed the new memory directory: ${prevSecret} -> ${nextSecret}`);
-        } catch (error) {
-          this._secretFilePath = prevSecret;
-          this.writeLog(`secrets env did not follow the directory change, still at ${prevSecret}: ${error && error.message}`);
-        }
-      }
+      this.relocateSecrets(prevSecret, nextSecret);
       this.invalidate();
       this.writeLog(`settings updated: root=${this._root} secrets=${this.secretFile()}`);
       const entries = this.entriesCached();
@@ -2211,11 +2240,13 @@ export class SmartMemoryService extends TypertRemoteService {
   async resetSettings() {
     try {
       const keepRoot = this._settings.storageRoot;
+      const prevSecret = this.secretFile();
       saveSettings(this._home, { ...structuredClone(DEFAULT_SETTINGS), storageRoot: keepRoot });
       this._settings = loadSettings(this._home, this._rowConfig);
       this._root = resolveStorageRoot(this._home, this._settings);
       this._secretFilePath = "";
       this.ensureStore();
+      this.relocateSecrets(prevSecret, this.secretFile());
       this.invalidate();
       this.writeLog("settings reset to defaults");
       return ok({ settings: this._settings, root: this._root });
