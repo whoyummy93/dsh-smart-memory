@@ -20,7 +20,7 @@
 ## 改动流程
 
 1. 改完代码先跑 `npm run check`（全部入口 `node --check`）。
-2. 跑 `npm test`：29 个核心用例 + 16 个 Host 冒烟用例，全部使用临时目录，不会碰真实记忆库。
+2. 跑 `npm test`：35 个核心用例 + 17 个 Host 冒烟用例，全部使用临时目录，不会碰真实记忆库。
 3. 动了 Remote 方法名/参数 → `node tools/gen-typert.mjs`，再确认 `client.js` 的 `METHODS` 表与清单一致；`npm test` 会校验清单契约（package/face/schemas/types/invocations）。
 4. 跨平台改动要在 Windows 上至少验证一次路径/锁/rename 分支。
 

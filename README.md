@@ -1,8 +1,13 @@
 # dsh-smart-memory
 
+[![npm version](https://img.shields.io/npm/v/dsh-smart-memory.svg)](https://www.npmjs.com/package/dsh-smart-memory)
+[![license](https://img.shields.io/npm/l/dsh-smart-memory.svg)](LICENSE)
+
 给 [DeepSeek Harness](https://github.com/deepseek-ai) 用的长期记忆插件：记忆就是一堆普通的 Markdown 文件，模型自己写、自己改、自己整理，插件负责检索、遗忘和脱敏。
 
-> 私人仓库，按自己的使用习惯定制；不发布到 npm。
+```powershell
+plugin_manager action=install_bundle target=dsh-smart-memory
+```
 
 ## 它解决什么问题
 
