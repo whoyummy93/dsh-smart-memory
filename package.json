@@ -1,0 +1,71 @@
+{
+  "name": "dsh-smart-memory",
+  "version": "0.2.0",
+  "description": "Long-term memory for DeepSeek Harness: markdown store with auto-recall, LLM consolidation, usage-based promotion, a forgetting curve with reversible archive, tag/topic rollups, volatile-fact warnings and a human-readable secret env file. Full Settings UI, configurable storage directory, Windows/macOS/Linux.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/whoyummy93/dsh-smart-memory.git"
+  },
+  "homepage": "https://github.com/whoyummy93/dsh-smart-memory",
+  "bugs": {
+    "url": "https://github.com/whoyummy93/dsh-smart-memory/issues"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "plugin",
+    "memory",
+    "agent",
+    "memory-management"
+  ],
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./typert": "./typert.host.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "typert.host.js",
+    "memory-core.mjs",
+    "secrets.mjs",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "docs"
+  ],
+  "license": "MIT",
+  "author": "whoyummy93",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "dsh": ">=0.1.0-rc.7"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.1.0-rc.7"
+  },
+  "dependencies": {
+    "zod": "^4.4.3"
+  },
+  "scripts": {
+    "check": "node --check index.js && node --check client.js && node --check typert.host.js && node --check memory-core.mjs && node --check secrets.mjs && node --check tools/gen-typert.mjs",
+    "test": "node test/core.test.mjs && node test/host.smoke.mjs",
+    "gen:typert": "node tools/gen-typert.mjs",
+    "test:core": "node test/core.test.mjs",
+    "test:host": "node test/host.smoke.mjs"
+  }
+}

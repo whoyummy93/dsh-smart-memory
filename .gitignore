@@ -1,0 +1,10 @@
+node_modules/
+*.log
+*.tmp-*
+secrets.env
+*.corrupt-*
+.DS_Store
+Thumbs.db
+coverage/
+.vscode/
+*.tgz

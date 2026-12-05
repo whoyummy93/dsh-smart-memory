@@ -1,0 +1,5 @@
+# dsh bundle patch: inserts this plugin into a profile's layer stack.
+# Removing the `- id: smart-memory` entry unloads the plugin.
+- insert:
+  - id: smart-memory
+    name: dsh-smart-memory
