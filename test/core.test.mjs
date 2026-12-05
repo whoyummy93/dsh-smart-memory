@@ -27,6 +27,7 @@ import {
   renameWithRetry, sleepSync, projectLabel, projectKeyFromPath, localStamp, GLOBAL_PROJECT, MEMORY_TYPES,
   scanStoreSecrets, secretsOverview, __test__ as coreTest,
   defaultSecretsFile, resolveSecretsFile, legacySecretsFile, migrateSecretsFile, recoverSecretsFromBackups,
+  promptSafeText,
 } from "../memory-core.mjs";
 import {
   detectSecrets, redactText, readSecrets, writeSecrets, upsertSecret, secretRefs,
@@ -451,6 +452,57 @@ await test("an emptied secret env file is restored from its snapshots", (dir) =>
   assert.equal(fromLegacy.recovered, true);
   assert.equal(fromLegacy.keys, 1);
   assert.match(readFileSync(fresh, "utf8"), /GAMMA=three/);
+});
+
+await test("prompt text never carries template braces", (dir) => {
+  // DSH 的提示词插值器只认小写 {{变量}}；正文/描述里出现 {{secret:KEY}} 这类
+  // 写法会让整轮装配抛 malformed prompt variable reference，所以注入前必须改写。
+  assert.equal(promptSafeText("值已脱敏为 {{secret:ID_CARD_WHOYUMMY}}"), "值已脱敏为 [secret:ID_CARD_WHOYUMMY]");
+  assert.equal(promptSafeText("裸 {} 也去掉"), "裸  也去掉");
+  assert.equal(promptSafeText("没有花括号就不变"), "没有花括号就不变");
+  const root = join(dir, "vault");
+  const secretFile = join(root, "secrets.env");
+  writeMemory(root, {
+    name: "身份证",
+    description: "本人证件 {{secret:ID_CARD_WHOYUMMY}}",
+    type: "user",
+    project: "global",
+    body: "号码 430702199309031035",
+    secretFile,
+  });
+  const saved = readFileSync(join(root, "projects", "global", "memory", "身份证.md"), "utf8");
+  const descLine = saved.split("\n").find((l) => l.startsWith("description:")) || "";
+  assert.ok(!descLine.includes("{{"), "落盘描述不带模板语法：" + descLine);
+  assert.ok(descLine.includes("[secret:ID_CARD_WHOYUMMY]"), descLine);
+  assert.ok(!saved.includes("430702199309031035"), "正文里的证件号被换成占位符");
+  const store = readSecrets(secretFile);
+  assert.equal(store.size, 1, "证件号落盘成秘钥");
+  const prompt = buildIndexPrompt(loadEntries(root), normalizeSettings({ storageRoot: root }, dir), { usage: {} }, "global");
+  assert.ok(prompt.includes("[secret:ID_CARD_WHOYUMMY]"), "索引里改写成方括号");
+  assert.ok(!prompt.includes("{{"), "索引整体不含 {{");
+});
+
+await test("an 18-digit ID number is registered as an idcard secret", (dir) => {
+  const hits = detectSecrets("我的身份证号是430702199309031035，别外传");
+  const idHits = hits.filter((h) => h.kind === "idcard");
+  assert.equal(idHits.length, 1, JSON.stringify(hits));
+  assert.equal(idHits[0].value, "430702199309031035");
+  assert.equal(detectSecrets("订单号 123456789012345678").filter((h) => h.kind === "idcard").length, 0, "校验位不对的不算");
+  const root = join(dir, "vault");
+  const secretFile = join(root, "secrets.env");
+  writeMemory(root, {
+    name: "证件号",
+    description: "本人证件号",
+    type: "user",
+    project: "global",
+    body: "号码 430702199309031035",
+    secretFile,
+  });
+  const entry = loadEntries(root)[0];
+  assert.match(entry.current, /\{\{secret:[A-Za-z0-9_]+\}\}/, "正文替换成占位符");
+  const keys = [...readSecrets(secretFile).keys()];
+  assert.equal(keys.length, 1);
+  assert.match(keys[0], /IDCARD/, keys[0]);
 });
 
 await test("path helpers are cross-platform and reject reserved names", (dir) => {  assert.equal(sanitizeSegment("a/b:c"), "a-b-c");

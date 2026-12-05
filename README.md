@@ -205,12 +205,18 @@ score = 相关度^1.5 × 时间衰减 × 重要度 × 使用强度 × (0.9 + 0.1
 
 ## 秘钥
 
-写入时自动扫描（GitHub token、`sk-`、AWS、Google、HF、npm、Slack、私钥、URL 里的密码等），
+写入时自动扫描（GitHub token、`sk-`、AWS、Google、HF、npm、Slack、私钥、URL 里的密码、
+居民身份证号等），
 把真值抽到 `secrets.env`，正文只留引用：
 
 ```markdown
 GitHub token 是 `{{secret:SM_TOKEN_GITHUB_1A2B3C4D}}`。
 ```
+
+⚠️ 占位符只能出现在**正文**。名称/描述/标签会被拼进 `systemPrompt`，那里出现 `{{...}}`
+（例如 `description: 已脱敏为 {{secret:KEY}}`）会让 DSH 的插值器抛
+`malformed prompt variable reference`，**整轮装配失败**。插件从 0.2.6 起在写入元数据时
+把花括号改写成方括号（`[secret:KEY]`），注入提示词前再兜一层，历史文件不改也不会踩。
 
 `secrets.env` 长这样（可手工编辑，KEY 是唯一主键）：
 

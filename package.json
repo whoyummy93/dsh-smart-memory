@@ -1,6 +1,6 @@
 {
   "name": "dsh-smart-memory",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Long-term memory for DeepSeek Harness: markdown store with auto-recall, LLM consolidation, usage-based promotion, a forgetting curve with reversible archive, tag/topic rollups, volatile-fact warnings and a human-readable secret env file. Full Settings UI, configurable storage directory, Windows/macOS/Linux.",
   "repository": {
     "type": "git",

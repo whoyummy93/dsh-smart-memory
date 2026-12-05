@@ -32,7 +32,7 @@ export const SECRET_REF_RE = /\{\{secret:([A-Za-z0-9_.\-]{1,120})\}\}/g;
 export const SECRET_REF_LOOSE_RE = /\{\{secret:[^}\r\n]{1,200}\}\}/g;
 export const SECRET_FILE = "secrets.env";
 
-export const SECRET_KINDS = ["token", "apikey", "password", "privkey", "bearer", "jwt", "authurl", "secret"];
+export const SECRET_KINDS = ["token", "apikey", "password", "privkey", "bearer", "jwt", "authurl", "secret", "idcard"];
 
 function sha8(value) {
   return createHash("sha256").update(String(value)).digest("hex").slice(0, 8).toUpperCase();
@@ -40,7 +40,7 @@ function sha8(value) {
 
 /** Normalize a secret kind to the short uppercase token used in keys. */
 export function kindToken(kind) {
-  const map = { token: "TOKEN", apikey: "APIKEY", password: "PASSWORD", privkey: "PRIVKEY", bearer: "BEARER", jwt: "JWT", authurl: "AUTHURL", secret: "SECRET" };
+  const map = { token: "TOKEN", apikey: "APIKEY", password: "PASSWORD", privkey: "PRIVKEY", bearer: "BEARER", jwt: "JWT", authurl: "AUTHURL", secret: "SECRET", idcard: "IDCARD" };
   return map[String(kind || "secret").toLowerCase()] || "SECRET";
 }
 
@@ -62,12 +62,33 @@ export function secretKey({ value, kind = "secret", source = "" }) {
   return `SM_${kindToken(kind)}_${slugOf(source)}_${sha8(value)}`;
 }
 
+const ID_WEIGHTS = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
+const ID_CHECK = ["1", "0", "X", "9", "8", "7", "6", "5", "4", "3", "2"];
+
+/**
+ * China resident ID (GB 11643-1999): 17 digits + check character. Validated by
+ * checksum and a plausible birth date so an arbitrary 18-digit number in prose
+ * is not mistaken for an identity document.
+ */
+export function isCnIdCard(value) {
+  const s = String(value || "").toUpperCase();
+  if (!/^\d{17}[\dX]$/.test(s)) return false;
+  const year = Number(s.slice(6, 10));
+  const month = Number(s.slice(10, 12));
+  const day = Number(s.slice(12, 14));
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  let sum = 0;
+  for (let i = 0; i < 17; i += 1) sum += Number(s[i]) * ID_WEIGHTS[i];
+  return ID_CHECK[sum % 11] === s[17];
+}
+
 const PATTERNS = [
   { kind: "privkey", re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g },
   { kind: "token", re: /\b(?:gh[pousr]_[A-Za-z0-9]{16,255}|github_pat_[A-Za-z0-9_]{20,255}|xox[abpsr]-[A-Za-z0-9-]{10,255}|sk-[A-Za-z0-9_-]{16,255}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,60}|hf_[A-Za-z0-9]{20,255}|npm_[A-Za-z0-9]{20,255}|glpat-[A-Za-z0-9_-]{16,255})\b/g },
   { kind: "jwt", re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g },
   { kind: "bearer", re: /\b(?:Bearer|bearer)\s+([A-Za-z0-9\-._~+/]{16,}={0,2})/g },
   { kind: "authurl", re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]{1,64}:([^\s/@]{6,128})@/gi },
+  { kind: "idcard", re: /(?<![\dXx])(\d{17}[\dXx])(?![\dXx])/g },
   { kind: "password", re: /(?:\b(?:password|passwd|pwd|passphrase)\b|\b(?:api[_-]?key|apikey|secret|access[_-]?token|auth[_-]?token|private[_-]?key|client[_-]?secret)\b|密码|口令|密钥)\s*[:=：]\s*["'`]?([^\s"'`,;]{8,180})["'`]?/gi },
 ];
 
@@ -91,7 +112,7 @@ export function detectSecrets(text) {
       // patterns capture `[^\s"'`,;]{8,180}`, which happily ate whole Chinese
       // sentences and replaced them with a placeholder on the next rewrite.
       if (CJK_RE.test(value)) continue;
-      const start = m.index + Math.max(0, m[0].indexOf(value));
+      if (kind === "idcard" && !isCnIdCard(value)) continue;      const start = m.index + Math.max(0, m[0].indexOf(value));
       const hit = { kind, value: String(value).trim(), start, end: start + value.length };
       if (refs.some((r) => hit.start < r.end && r.start < hit.end)) continue;
       hits.push(hit);

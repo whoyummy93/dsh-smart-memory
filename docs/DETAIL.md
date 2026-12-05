@@ -294,6 +294,10 @@ body ─ detectSecrets ─► upsertSecret(相同值复用 KEY) ─► redactTex
   否则「set 报成功、下次写入就整行消失」
 - 占位符识别用宽松的 `SECRET_REF_LOOSE_RE`（覆盖整段 `{{secret:…}}`），防止 `secret:` 后面的键名被当成口令再脱一层
 - 值里含中文/全角标点不算凭据（`CJK_RE`）：`密码：**无需**（公钥认证）` 这类散文不再被吃掉
+- 身份证号（`idcard`）：`\d{17}[\dXx]` 且必须过 GB 11643 校验位 + 出生日期合理才认，避免把普通 18 位数字当证件
+- **提示词安全**（`promptSafeText`）：`{{x}}` → `[x]`、孤立花括号直接去掉。写入时清洗 `description`/`tags`，
+  注入索引与 `<memory-recall>` 时整段再清洗一次。起因：某条记忆的 description 写了 `{{secret:KEY}}`，
+  DSH 插值器只放行小写变量 → `malformed prompt variable reference` → 每一轮装配都失败（不是单条消息的问题）
 - env 文件人类可读：注释写来源、首次登记日期、当前引用数；值含空格/引号时用 JSON 字符串转义
 - 注释里的「引用 N 处 / 未被引用」是生成的后缀，读入时先 `stripUsageNote` 剥掉，否则每轮往返都会再叠一层
 - `writeSecrets` 有护栏：内存里解析出 0 条、而文件里还有 `KEY=` 行时**拒绝写回**，避免解析失败把整份密钥抹掉

@@ -1337,6 +1337,9 @@ export function writeMemory(root, input) {
   };
   nextCurrent = redact(nextCurrent);
   nextDescription = redact(nextDescription);
+  // Metadata is injected into the system prompt; a `{{...}}` there breaks DSH's
+  // template interpolator for every turn, so braces never get written to it.
+  nextDescription = promptSafeText(nextDescription);
   let prevCurrent = previous ? redact(previous.current) : "";
   let prevHistory = previous ? redact(previous.history) : "";
 
@@ -1358,7 +1361,7 @@ export function writeMemory(root, input) {
   const tags = normalizeTags(
     input.tags && input.tags.length ? input.tags : input.autoTags === false ? [] : analyzeTags({ ...input, body: nextCurrent }, 8),
     20,
-  );
+  ).map((t) => promptSafeText(t).replace(/#/g, "")).filter(Boolean);
   const volatile =
     typeof input.volatile === "boolean"
       ? input.volatile
@@ -1563,8 +1566,28 @@ export function restoreEntry(root, entry, when = Date.now()) {
 /* indexes                                                             */
 /* ------------------------------------------------------------------ */
 
-function entryLine(entry, maxDesc = 200) {
-  const desc = entry.description.replace(/\s+/g, " ").trim();
+/**
+ * Neutralise template-looking text before it reaches a prompt.
+ *
+ * The Host injects memory names / descriptions into `systemPrompt.section()`
+ * and the recall reminder. DSH's prompt interpolator only accepts lowercase
+ * `{{variable}}` references and throws `malformed prompt variable reference` for
+ * anything else — one memory whose description carries `{{secret:KEY}}` then
+ * breaks every turn's assembly, not just one message. Rewrite braces to square
+ * brackets so stored text can never look like a template.
+ */
+export function promptSafeText(value) {
+  const text = String(value == null ? "" : value);
+  if (!text.includes("{") && !text.includes("}")) return text;
+  return text
+    .replace(/\{\{([^{}]*)\}\}/g, (match, inner) => {
+      const clean = String(inner).replace(/\s+/g, " ").trim();
+      return clean ? `[${clean}]` : "";
+    })
+    .replace(/[{}]/g, "");
+}
+
+function entryLine(entry, maxDesc = 200) {  const desc = entry.description.replace(/\s+/g, " ").trim();
   const text = desc.length > maxDesc ? desc.slice(0, maxDesc) + "…" : desc;
   const marks = [entry.pinned ? "📌" : entry.persistent ? "★" : "", entry.volatile ? "〔时效·需实测〕" : ""].filter(Boolean).join(" ");
   const tagList = tagsOf(entry);
@@ -2008,7 +2031,7 @@ export function buildIndexPrompt(entries, settings, state, project, now = Date.n
     const block = ["### " + title, ""];
     let blockChars = block.join("\n").length;
     for (const e of ranked) {
-      const line = entryLine(e, 180);
+      const line = promptSafeText(entryLine(e, 180));
       if (used + blockChars + line.length + 1 > cfg.maxChars) {
         omitted += 1;
         continue;
@@ -2031,7 +2054,9 @@ export function buildIndexPrompt(entries, settings, state, project, now = Date.n
   const notes = [`共 ${active.length} 条活跃记忆${archived ? `，${archived} 条已归档（` + "memory_find include_archived=true 可查" + "）" : ""}。`];
   if (omitted > 0) notes.push(`因篇幅省略 ${omitted} 条，需要时用 memory_find 检索。`);
   lines.push(...notes, "");
-  return lines.join("\n");
+  // Last line of defence: nothing that reaches prompt assembly may look like a
+  // template reference, no matter which field it came from.
+  return promptSafeText(lines.join("\n"));
 }
 
 /* ------------------------------------------------------------------ */
