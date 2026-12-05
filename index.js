@@ -30,8 +30,8 @@
  * it (both register the same tool names).
  */
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { Service } from "@deepseek-ai/cordis";
 import {
@@ -2164,11 +2164,24 @@ export class SmartMemoryService extends TypertRemoteService {
         const next = resolveStorageRoot(this._home, probe);
         if (existsSync(next) && !statSync(next).isDirectory()) throw new Error(`目标不是目录：${next}`);
       }
+      const prevSecret = this.secretFile();
       saveSettings(this._home, patch);
       this._settings = loadSettings(this._home, this._rowConfig);
       this._root = resolveStorageRoot(this._home, this._settings);
       this._secretFilePath = "";
       this.ensureStore();
+      const nextSecret = this.secretFile();
+      if (resolve(prevSecret) !== resolve(nextSecret) && !existsSync(nextSecret) && existsSync(prevSecret)) {
+        try {
+          mkdirSync(dirname(nextSecret), { recursive: true });
+          copyFileSync(prevSecret, nextSecret);
+          renameSync(prevSecret, `${prevSecret}.migrated-${Date.now()}`);
+          this.writeLog(`secrets env followed the new memory directory: ${prevSecret} -> ${nextSecret}`);
+        } catch (error) {
+          this._secretFilePath = prevSecret;
+          this.writeLog(`secrets env did not follow the directory change, still at ${prevSecret}: ${error && error.message}`);
+        }
+      }
       this.invalidate();
       this.writeLog(`settings updated: root=${this._root} secrets=${this.secretFile()}`);
       const entries = this.entriesCached();
