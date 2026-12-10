@@ -126,7 +126,7 @@ window.__ModuleLoader__.load({
     const METHODS = [
       "overview", "list", "get", "create", "update", "deleteMemory", "archive", "restore",
       "search", "report", "proposeMerge", "applyMerge", "consolidate", "recallTest",
-      "promote", "topics", "subjectTopics", "secrets", "revealSecret", "setSecret", "removeSecret",
+      "promote", "topics", "subjectTopics", "topicCustom", "secrets", "revealSecret", "setSecret", "removeSecret",
       "scanSecrets", "pruneSecrets", "getSettings", "setSettings", "resetSettings",
       "testAi", "log",
     ];
@@ -947,6 +947,38 @@ window.__ModuleLoader__.load({
       const cards = (subject && subject.cards) || {};
       const groups = (subject && subject.groups) || [];
       const errors = (subject && subject.errors) || [];
+      const [mTitle, setMTitle] = React.useState("");
+      const [mSources, setMSources] = React.useState("");
+      const [mHint, setMHint] = React.useState("");
+      const [mDeep, setMDeep] = React.useState(8);
+      const runCustom = async () => {
+        if (!mTitle.trim()) {
+          setError("先填专题名");
+          return;
+        }
+        setBusy("custom");
+        setError("");
+        setNote("");
+        try {
+          const sources = mSources
+            .split(/[,，;；\n]/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          const res = unwrap(await props.remote.topicCustom({ title: mTitle.trim(), sources: sources, hint: mHint.trim(), deep: mDeep }));
+          if (res.ok) {
+            setNote(`已手动生成 ${res.value.id}（${res.value.sources} 条来源，其中 ${res.value.depth} 条喂了正文）`);
+            setMTitle("");
+            setMSources("");
+            setMHint("");
+            await load();
+            props.onChanged && props.onChanged();
+          } else setError(errText(res.error));
+        } catch (e) {
+          setError(String(e && e.message ? e.message : e));
+        } finally {
+          setBusy("");
+        }
+      };
       return h(
         "div",
         { style: { display: "flex", flexDirection: "column", gap: 12 } },
@@ -976,6 +1008,30 @@ window.__ModuleLoader__.load({
               )
             : null,
           errors.length ? h("div", { className: "sm-error" }, errors.join("；")) : null,
+        ),
+        h(
+          Panel,
+          { title: "手动建专题", actions: [h(Btn, { key: "x", primary: true, onClick: runCustom, disabled: Boolean(busy) }, busy === "custom" ? "汇总中…" : "生成专题")] },
+          h("div", { className: "sm-hint" }, "你自己点名：给一个专题名 + 指定来源记忆（可留空 = 全库最近更新的若干条），模型立刻汇总成《专题-题目》。不受“同标签 ≥3 条持久记忆”门槛限制；原条目全部保留，只新增/更新专题。"),
+          h(
+            "div",
+            { style: { display: "flex", flexDirection: "column", gap: 8 } },
+            h("input", { className: "sm-input", placeholder: "专题名（≤40 字，如：Mac 硬件与环境）", value: mTitle, onChange: (e) => setMTitle(e.target.value) }),
+            h("textarea", {
+              className: "sm-textarea is-short",
+              placeholder: "来源记忆（项目/名称，一行一个或用逗号分隔）；留空 = 全库最近更新的若干条",
+              value: mSources,
+              onChange: (e) => setMSources(e.target.value),
+            }),
+            h("input", { className: "sm-input", placeholder: "重点保留什么（可选）", value: mHint, onChange: (e) => setMHint(e.target.value) }),
+            h(
+              "label",
+              { className: "sm-num" },
+              h("span", { className: "sm-label" }, "喂正文条数"),
+              h("input", { className: "sm-input", type: "number", min: 0, max: 60, value: mDeep, onChange: (e) => setMDeep(Number(e.target.value) || 0), style: { width: 90 } }),
+              h("span", { className: "sm-hint" }, "其余来源只给摘要，省 token"),
+            ),
+          ),
         ),
         h(
           Panel,

@@ -83,7 +83,7 @@ Copy-Item -Recurse -Force <仓库绝对路径> $dst
 | `memory_get` | 按名称取全文（默认不返回秘钥明文） |
 | `memory_list` | 按项目/类型/归档状态列目录 |
 | `memory_find` | 关键词检索（正文、多关键词、跨项目），返回打分与摘要；结果按档位排序：★持久/📌置顶 → 普通活跃 → 归档（仅活跃全不中且问句带“以前/很久”时才兜底） |
-| `memory_curate` | 整理：重复/冷/超长报告，归档、恢复、合并、晋升、`topic` 标签专题、`subject` 语义按主题归集 |
+| `memory_curate` | 整理：重复/冷/超长报告，归档、恢复、合并、晋升、`topic` 标签专题、`subject` 语义按主题归集、`topic_custom` 手动指定题名+来源建专题 |
 | `memory_secret` | 秘钥的 list / get / set / scan / prune（get 才返回明文） |
 
 写入时的关键参数：
@@ -113,6 +113,30 @@ Copy-Item -Recurse -Force <仓库绝对路径> $dst
 
 `/memory-topic` 就是「专题」页那个手动按钮的命令行版本：同样受 `topics.subject.*` 设置与 `ai.dailyLimit` 约束，
 跑的时候 `ai.busy` 会挡住并发的整理调用。
+
+## 手动建专题（`topic_custom`）
+
+三条自动路径都有门槛，想「我点名要哪个专题」时用这条：
+
+- `topic`（标签聚类）要求同一标签下 **≥3 条持久/置顶**记忆，否则整条被跳过；
+- `subject`（语义归集）要求模型自己聚出 **≥3 条**的组，卡片不够就成不了组；
+- `topic_custom` **没有门槛**：给题名 + 来源名，立刻汇总。
+
+```jsonc
+{ "action": "topic_custom",
+  "title": "Mac 硬件与环境",            // ≤40 字，落在 专题-<title>
+  "sources": ["Project/Mac-硬件与环境-实测-2026-12", "Project/Mac-SSH直连通道-paramiko"],
+  "hint": "重点保留 SSH 口令来源与磁盘余量",  // 可选
+  "deep": 8 }                          // 前 N 条喂正文原文，其余只给摘要，省 token
+```
+
+- `sources` 留空 = 全库最近更新的 `deep` 条；来源 id 用 `项目/名称`，与 `memory_find` 返回的一致。
+- 写出的专题与自动路径同构：`topic`/`sources`/`persistent: true`，原条目全部保留。
+- 同一个 `title` 再跑一次会**更新**已有专题，不会产生第二条。
+- 设置页「专题」标签下也有表单等价入口（`topicCustom` Remote）。
+
+> 为什么需要它：自动专题的候选判定写在 `topicCandidates()` 里，`if (!strong) continue` —— 只要条目不是持久/置顶就不会被聚类看见。
+> 临时置顶凑数再取消，就是这个门槛逼出来的绕路。
 
 ## 设置页
 

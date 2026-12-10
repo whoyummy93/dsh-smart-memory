@@ -200,6 +200,7 @@ export class SmartMemoryService extends TypertRemoteService {
       "promote",
       "topics",
       "subjectTopics",
+      "topicCustom",
       "secrets",
       "revealSecret",
       "setSecret",
@@ -943,14 +944,17 @@ export class SmartMemoryService extends TypertRemoteService {
   }
 
   /** One LLM prompt that summarizes a cluster of memories into a topic memory. */
-  buildTopicPrompt(topic, sources, { kind = "tag" } = {}) {
+  buildTopicPrompt(topic, sources, { kind = "tag", hint = "" } = {}) {
     const clip = (s, n) => (s.length > n ? s.slice(0, n) + "\n…（截断）" : s);
     const intro =
       kind === "subject"
         ? `你是「主题记忆汇总器」。下面 ${sources.length} 条记忆分散在不同的会话与项目里，但讲的是同一主题「${topic}」；请把它们汇总成一条专题记忆。`
-        : `你是「主题记忆汇总器」。下面是同一主题（标签 #${topic}）下的 ${sources.length} 条持久记忆，请把它们汇总成一条专题记忆。`;
+        : kind === "custom"
+          ? `你是「主题记忆汇总器」。用户手动指定了专题「${topic}」，下面是挑出来的 ${sources.length} 条来源记忆；请把它们汇总成一条专题记忆。`
+          : `你是「主题记忆汇总器」。下面是同一主题（标签 #${topic}）下的 ${sources.length} 条持久记忆，请把它们汇总成一条专题记忆。`;
     return [
       intro,
+      ...(kind === "custom" && hint ? ["", `用户对这一专题的关注点：${hint}`] : []),
       "",
       "规则：",
       "1. 只做结构化汇总与去重：合并重复结论，保留全部可复用证据（路径、命令、版本号、数字、日期）。",
@@ -1451,13 +1455,17 @@ export class SmartMemoryService extends TypertRemoteService {
           defineTool({
             name: "memory_curate",
             description:
-              "整理记忆库：report 看重复/遗忘/超长/持久化报告；archive 归档（可逆，不删除）；restore 恢复；consolidate 让 AI 合并重复条目（apply=true 才落地）；forget 立即执行一次自动遗忘；promote 按使用频率把常用记忆转为持久记忆（超量则降级最久未用的）；topic 把同一标签下的多条持久记忆汇总成专题；subject 让 AI 按“讲同一件事”跨项目归集，生成 专题-<主题>（每个主题只汇总一次，相关原条目全部保留）。",
+              "整理记忆库：report 看重复/遗忘/超长/持久化报告；archive 归档（可逆，不删除）；restore 恢复；consolidate 让 AI 合并重复条目（apply=true 才落地）；forget 立即执行一次自动遗忘；promote 按使用频率把常用记忆转为持久记忆（超量则降级最久未用的）；topic 把同一标签下的多条持久记忆汇总成专题；subject 让 AI 按“讲同一件事”跨项目归集，生成 专题-<主题>（每个主题只汇总一次，相关原条目全部保留）；topic_custom 手动指定专题名+来源，立刻汇总成 专题-<题目>，不受标签门槛限制。",
             parameters: {
-              action: { type: "string", required: true, description: "report | archive | restore | consolidate | forget | promote | topic | subject" },
+              action: { type: "string", required: true, description: "report | archive | restore | consolidate | forget | promote | topic | subject | topic_custom" },
               names: { type: "string", description: "archive/restore 用的记忆名，逗号分隔。" },
               project: { type: "string", description: "限定项目 key。" },
               apply: { type: "boolean", description: "consolidate 时是否真的合并，默认 false（只预览）。" },
               max_pairs: { type: "number", description: "consolidate 最多处理几对，默认 3。" },
+              title: { type: "string", description: "topic_custom 用：专题名（≤40 字，不要带“专题-”前缀）。" },
+              sources: { type: "array", items: { type: "string" }, description: "topic_custom 用：来源记忆名（项目/名称）；留空 = 全库最近更新的 deep 条。" },
+              hint: { type: "string", description: "topic_custom 用：这一专题要重点保留什么（可选）。" },
+              deep: { type: "number", description: "topic_custom 用：最多给 AI 读正文原文的条数，默认 8。" },
             },
             output: TEXT_OUTPUT,
             execute: async (args) => {
@@ -1508,11 +1516,19 @@ export class SmartMemoryService extends TypertRemoteService {
               }
               if (action === "topic") {
                 const result = await this.runTopicSynthesis("manual");
-                if (!result.topics.length) return { text: result.skipped ? `专题整理跳过：${result.skipped}` : "目前没有达到门槛（同一标签 ≥3 条持久记忆）的专题。" };
+                if (!result.topics.length) return { text: result.skipped ? `专题整理跳过：${result.skipped}` : "目前没有达到门槛（同一标签 ≥3 条持久记忆）的专题；要指定条目请用 action=topic_custom。" };
                 const lines = [`专题整理：生成/更新 ${result.written.length} 条专题记忆。`];
                 for (const w of result.written) lines.push(`- ${w.id}（来源 ${w.sources} 条）`);
                 if (result.errors && result.errors.length) lines.push(`失败：${result.errors.join("；")}`);
                 return { text: lines.join("\n") };
+              }
+              if (action === "topic_custom") {
+                const raw = args.sources;
+                const list = Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(/[,，\n]/) : [];
+                const res = await this.topicCustom({ title: args.title, sources: list, hint: args.hint, deep: args.deep });
+                if (!res.ok) return { text: `手动建专题失败：${res.error && res.error.message ? res.error.message : "未知错误"}` };
+                const v = res.value;
+                return { text: `已手动生成专题记忆 ${v.id}（${v.sources} 条来源，其中 ${v.depth} 条喂了正文；${v.provider || "?"}/${v.model || "?"}）。原条目全部保留。` };
               }
               if (action === "subject" || action === "subject_topic") {
                 const result = await this.runSubjectSynthesis("manual");
@@ -1531,7 +1547,7 @@ export class SmartMemoryService extends TypertRemoteService {
                 const result = await this.consolidate({ apply: Boolean(args.apply), maxPairs: Math.max(1, Math.min(10, Number(args.max_pairs) || 3)), project: args.project || "" });
                 return { text: renderConsolidation(result) };
               }
-              return { text: "未知 action；可用：report | archive | restore | consolidate | forget | promote | topic | subject。" };
+              return { text: "未知 action；可用：report | archive | restore | consolidate | forget | promote | topic | subject | topic_custom。" };
             },
           }),
         );
@@ -2107,6 +2123,61 @@ export class SmartMemoryService extends TypertRemoteService {
       return ok({ existing, settings: this._settings.topics, cards: { total: pack.total, offered: pack.cards.length, truncated: pack.truncated } });
     } catch (error) {
       return fail("subject-topics-failed", error && error.message ? error.message : error);
+    }
+  }
+
+  /**
+   * Manual topic: user names the title and (optionally) the source ids; the LLM
+   * summarizes them into one `专题-<title>` memory. Skips the tag-cluster gate on
+   * purpose — that gate needs >= minSources persistent memories sharing one tag,
+   * which is exactly what a hand-picked topic does not have.
+   */
+  async topicCustom(request = {}) {
+    try {
+      const title = String((request && request.title) || "").trim();
+      if (!title) return fail("bad-request", "需要 title（专题名）");
+      if (title.length > 40) return fail("bad-request", "title 最长 40 字");
+      const cfg = this._settings.topics;
+      if (!cfg.enabled) return fail("topics-disabled", "专题汇总已在设置里关闭");
+      if (!this._settings.ai.enabled) return fail("ai-disabled", "未开启 AI 整理（设置 → 记忆库 → 允许调用 AI）");
+      if (this._aiBusy) return fail("busy", "AI 正忙，稍后再试");
+
+      const ids = (Array.isArray(request.sources) ? request.sources : []).map((s) => String(s).trim()).filter(Boolean);
+      const entries = this.entriesCached();
+      const wanted = new Set(ids);
+      const picked = entries.filter((e) => !e.archived && (ids.length ? wanted.has(e.id) : true));
+      if (!picked.length) return fail("no-sources", "没有找到可用的来源记忆（检查 sources 里的 项目/名称）");
+      const deep = Math.max(0, Math.min(60, Number(request.deep) || 8));
+      const deepSet = new Set([...picked].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, deep).map((e) => e.id));
+      const sources = [...picked].sort((a, b) => (deepSet.has(b.id) ? 1 : 0) - (deepSet.has(a.id) ? 1 : 0) || (b.updatedAt || 0) - (a.updatedAt || 0));
+      const topicKey = String(request.key || title).toLowerCase();
+
+      this._aiBusy = true;
+      try {
+        const { text, provider, model } = await this.callLlm(this.buildTopicPrompt(title, sources, { kind: "custom", hint: String(request.hint || "") }), {
+          maxTokens: Math.max(16000, this._settings.ai.maxTokens),
+        });
+        const parsed = extractJson(text);
+        if (!parsed || !String(parsed.body || "").trim()) throw new Error("模型没有返回可解析的专题 JSON");
+        const existing = entries.find((e) => !e.archived && e.topic === topicKey);
+        const entry = this.writeTopicMemory({
+          topicKey,
+          fallbackName: `专题-${title}`,
+          sources,
+          existing,
+          parsed,
+          reason: "manual",
+          provider,
+          model,
+        });
+        this.writeLog(`topic custom ${title} -> ${entry.id} (${sources.length} sources)`);
+        return ok({ id: entry.id, title, sources: sources.length, depth: [...deepSet].length, provider, model });
+      } finally {
+        this._aiBusy = false;
+        this.invalidate();
+      }
+    } catch (error) {
+      return fail("topic-custom-failed", error && error.message ? error.message : error);
     }
   }
 
