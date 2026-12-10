@@ -83,8 +83,10 @@ export const DEFAULT_SETTINGS = {
   storageRoot: "",
   index: {
     enabled: true,
-    maxItemsPerSection: 24,
-    maxChars: 5600,
+    /* 316 条活跃记忆时 24 条只覆盖 8%，新存的条目常被挤掉（真实案例：鼠须管繁体
+     * 的结论存下后下一轮根本没进索引）。放宽到 40 条 / 9000 字符，约 +700 tokens。 */
+    maxItemsPerSection: 40,
+    maxChars: 9000,
     includeGlobal: true,
     showTags: true,
   },
@@ -978,10 +980,11 @@ export function topicCandidates(entries, settings, now = Date.now()) {
   const tooGeneric = new Set();
   const limit = Number(cfg.skipTagCount) || 0;
   if (limit > 0) for (const [tag, n] of tagUsage) if (n > limit) tooGeneric.add(tag);
+  /* 以前这里只收 persistent/pinned 的记忆，于是像 #mac 这种 4 条全是普通条目的
+   * 标签永远凑不出候选（本机实测：mac 有 4 条、专题候选 0 个）。现在全部活跃条目
+   * 都参与聚类，★/📌 只作为排序优先级：星标多的簇先出专题，普通簇随后补。 */
   const clusters = new Map();
   for (const e of active) {
-    const strong = e.persistent || e.pinned;
-    if (!strong) continue;
     for (const tag of tagsOf(e)) {
       const key = String(tag).toLowerCase();
       if (skip.has(key) || tooGeneric.has(key)) continue;
@@ -996,9 +999,16 @@ export function topicCandidates(entries, settings, now = Date.now()) {
     const newest = Math.max(...list.map((e) => e.updatedAt || 0));
     const fresh = existing && existing.updatedAt >= newest - cfg.refreshDays * 86400000;
     if (fresh) continue;
-    out.push({ topic: tag, sources: list.map((e) => e.id), count: list.length, existing: existing ? existing.id : "" });
+    const strongCount = list.filter((e) => e.persistent || e.pinned).length;
+    out.push({
+      topic: tag,
+      sources: list.map((e) => e.id),
+      count: list.length,
+      strongCount,
+      existing: existing ? existing.id : "",
+    });
   }
-  return out.sort((a, b) => b.count - a.count);
+  return out.sort((a, b) => b.strongCount - a.strongCount || b.count - a.count);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2018,19 +2028,24 @@ export function buildIndexPrompt(entries, settings, state, project, now = Date.n
   const lines = [
     "## 持久记忆索引",
     "",
-    "下面是已保存的长期记忆（跨会话）。索引只给名称、标签与摘要；正文用 `memory_get` 按名称读取，需要检索时用 `memory_find`（支持正文/多关键词/跨项目）。只在与本轮任务相关时使用，不要凭索引臆测细节。",
+    "下面是长期记忆索引的**节选**（只列当轮排名靠前的一小部分，其余未列出）。索引只给名称、标签与摘要；正文用 `memory_get` 按名称读取，需要检索时用 `memory_find`（搜正文/名称/标签，可用多个空格分隔的关键词、可跨项目）。",
+    "首刀规则：任务涉及以前做过的配置、凭据、设备、网络或项目时，先 `memory_find` 再动手，不要凭摘要臆测细节。",
     "标记说明：📌=用户置顶，★=常用记忆（持久化、永不自动遗忘），〔时效·需实测〕=含会过期的数字或状态，引用前必须重新实测确认，不得直接复述旧值。",
     "",
   ];
   let used = lines.join("\n").length;
   let omitted = 0;
 
-  const section = (title, list) => {
+  const section = (label, list) => {
     if (!list.length) return;
-    const ranked = [...list].sort((a, b) => indexRank(b, state, settings, now) - indexRank(a, state, settings, now)).slice(0, cfg.maxItemsPerSection);
-    const block = ["### " + title, ""];
-    let blockChars = block.join("\n").length;
-    for (const e of ranked) {
+    const ranked = [...list].sort((a, b) => indexRank(b, state, settings, now) - indexRank(a, state, settings, now));
+    const selected = ranked.slice(0, cfg.maxItemsPerSection);
+    /* 被条数上限挡掉的条目也必须计入 omitted，否则 prompt 里只剩一个
+     * 看着像完整的列表（历史 bug：slice 后才判字符预算，omitted 恒为 0）。 */
+    omitted += ranked.length - selected.length;
+    const block = [];
+    let blockChars = 0;
+    for (const e of selected) {
       const line = promptSafeText(entryLine(e, 180));
       if (used + blockChars + line.length + 1 > cfg.maxChars) {
         omitted += 1;
@@ -2039,20 +2054,24 @@ export function buildIndexPrompt(entries, settings, state, project, now = Date.n
       block.push(line);
       blockChars += line.length + 1;
     }
-    if (block.length > 2) {
-      lines.push(...block, "");
-      used += blockChars + 1;
-    }
+    if (block.length === 0) return;
+    const title =
+      block.length < list.length ? `### ${label}（显示 ${block.length} / 共 ${list.length}）` : `### ${label}（${list.length}）`;
+    lines.push(title, "", ...block, "");
+    used += title.length + 2 + blockChars + 1;
   };
 
-  section(`全局记忆（${global.length}）`, global);
+  section("全局记忆", global);
   if (cfg.includeGlobal || project !== GLOBAL_PROJECT) {
-    if (project && project !== GLOBAL_PROJECT && local.length) section(`当前项目：${projectLabel(project)}（${local.length}）`, local);
+    if (project && project !== GLOBAL_PROJECT && local.length) section(`当前项目：${projectLabel(project)}`, local);
   }
 
   const archived = entries.filter((e) => e.archived).length;
-  const notes = [`共 ${active.length} 条活跃记忆${archived ? `，${archived} 条已归档（` + "memory_find include_archived=true 可查" + "）" : ""}。`];
-  if (omitted > 0) notes.push(`因篇幅省略 ${omitted} 条，需要时用 memory_find 检索。`);
+  const scope = `全局 ${global.length} 条${local.length ? ` + 当前项目 ${local.length} 条` : ""}`;
+  const notes = [
+    `共 ${active.length} 条活跃记忆${archived ? `，${archived} 条已归档（` + "memory_find include_archived=true 可查" + "）" : ""}；本索引只覆盖 ${scope}，其它项目的条目要用 memory_find 跨项目检索。`,
+  ];
+  if (omitted > 0) notes.push(`索引只显示了当轮排名靠前的部分，另有 ${omitted} 条未列出，需要时用 memory_find 检索。`);
   lines.push(...notes, "");
   // Last line of defence: nothing that reaches prompt assembly may look like a
   // template reference, no matter which field it came from.

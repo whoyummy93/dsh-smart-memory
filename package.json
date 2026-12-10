@@ -63,7 +63,7 @@
   },
   "scripts": {
     "check": "node --check index.js && node --check client.js && node --check typert.host.js && node --check memory-core.mjs && node --check secrets.mjs && node --check tools/gen-typert.mjs",
-    "test": "node test/core.test.mjs && node test/host.smoke.mjs",
+    "test": "node test/core.test.mjs && node test/host.smoke.mjs && node test/prompt-index.test.mjs",
     "gen:typert": "node tools/gen-typert.mjs",
     "test:core": "node test/core.test.mjs",
     "test:host": "node test/host.smoke.mjs"

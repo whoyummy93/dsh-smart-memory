@@ -7,7 +7,8 @@
   │
   ├─ agent/pre-step (waterfall) ──► recall ──► <memory-recall> 注入
   │                                              （只给名称/类型/标签/摘要/时效标记）
-  ├─ systemPrompt.section ────────► 记忆索引（项目内 + global，最多 24 条/段）
+  ├─ systemPrompt.section ────────► 记忆索引（项目内 + global，默认最多 40 条/段 / 9000 字符，
+  │                                 标题写明「显示 N / 共 M」，被截掉的条目另有计数提示）
   │
 模型 ── memory_save / find / get / curate / secret ──► SmartMemoryService
                                                        │
@@ -177,12 +178,14 @@ score = recalls × (0.3 + 0.7 × exp(-idleDays / recencyHalfLifeDays))
 
 `topicCandidates`：
 
-1. 取所有 `persistent || pinned` 且 `topic` 为空的记忆
+1. 取所有未归档且 `topic` 为空的记忆（**不再只取 `persistent || pinned`**：那样 `#mac`
+   这类 4 条全是普通条目的标签永远凑不出候选；★/📌 改为排序优先级，星标多的簇先出专题）
 2. 按 tag 聚类，簇内 ≥ `minSources(3)` 条才算候选
 3. **泛标签过滤**：全库出现次数 > `skipTagCount(40)` 的标签整档跳过，`skipTags` 里的标签强制跳过
    （本机 `pc`/`dsh`/`network` 动辄上百条，按标签聚类只会产出「专题-pc」这种空壳）
 4. 已有同名专题且 `updatedAt` 在 `refreshDays(14)` 内 → 跳过（不反复重写）
-5. 每轮最多合成 `maxPerRun(1)` 个
+5. 每轮最多合成 `maxPerRun(1)` 个；`memory_curate topic names=mac` 可点名标签，
+   不受排队顺序与 `maxPerRun` 限制
 
 合成结果是一条新记忆：`name = 专题-<tag>`、`type = reference`、`persistent = true`、
 `sources = [来源 id]`、正文由 LLM 归纳。来源记忆保留，靠 `topic` 字段与专题关联。
