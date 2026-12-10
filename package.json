@@ -1,6 +1,6 @@
 {
   "name": "dsh-smart-memory",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "Long-term memory for DeepSeek Harness: markdown store with auto-recall, LLM consolidation, usage-based promotion, a forgetting curve with reversible archive, tag/topic rollups, volatile-fact warnings and a human-readable secret env file. Full Settings UI, configurable storage directory, Windows/macOS/Linux.",
   "repository": {
     "type": "git",
@@ -63,7 +63,7 @@
   },
   "scripts": {
     "check": "node --check index.js && node --check client.js && node --check typert.host.js && node --check memory-core.mjs && node --check secrets.mjs && node --check tools/gen-typert.mjs",
-    "test": "node test/core.test.mjs && node test/host.smoke.mjs",
+    "test": "node test/core.test.mjs && node test/host.smoke.mjs && node test/prompt-index.test.mjs",
     "gen:typert": "node tools/gen-typert.mjs",
     "test:core": "node test/core.test.mjs",
     "test:host": "node test/host.smoke.mjs"

@@ -1032,14 +1032,20 @@ export class SmartMemoryService extends TypertRemoteService {
     });
   }
 
-  /** Summarize tag clusters of persistent memories into `专题-<tag>` memories. */
-  async runTopicSynthesis(reason = "tick") {
+  /** Summarize tag clusters (★/📌 first, then plain entries) into `专题-<tag>` memories. */
+  async runTopicSynthesis(reason = "tick", onlyTags = null) {
     const cfg = this._settings.topics;
     if (!cfg.enabled) return { topics: [], written: [], errors: [], skipped: "disabled" };
     if (!this._settings.ai.enabled) return { topics: [], written: [], errors: [], skipped: "ai-disabled" };
     if (this._aiBusy) return { topics: [], written: [], errors: [], skipped: "busy" };
     const entries = this.entriesCached();
-    const candidates = topicCandidates(entries, this._settings).slice(0, cfg.maxPerRun);
+    let candidates = topicCandidates(entries, this._settings);
+    /* 手动点名标签（memory_curate topic names=mac）：不必排在大的簇后面慢慢等。 */
+    if (Array.isArray(onlyTags) && onlyTags.length) {
+      const want = new Set(onlyTags.map((t) => String(t).toLowerCase()));
+      candidates = candidates.filter((c) => want.has(String(c.topic).toLowerCase()));
+    }
+    candidates = candidates.slice(0, Math.max(cfg.maxPerRun, onlyTags && onlyTags.length ? onlyTags.length : 0));
     if (!candidates.length) return { topics: [], written: [], errors: [] };
     this._aiBusy = true;
     const written = [];
@@ -1330,10 +1336,30 @@ export class SmartMemoryService extends TypertRemoteService {
             isConcurrencySafe: () => true,
             execute: async (args) => {
               const entries = this.entriesCached();
+              const requested = String(args.name ?? "").trim();
               const explicit = typeof args.project === "string" && args.project.trim();
-              let entry = explicit ? findEntry(entries, explicit, args.name) : null;
-              if (!entry) entry = entries.find((e) => e.name === args.name && !e.archived) || entries.find((e) => e.name === args.name);
-              if (!entry) return { text: `没有找到记忆「${args.name}」。` };
+              /* memory_find / memory_list 的输出把条目写成 `project/name`，模型经常原样
+               * 回填给 memory_get，导致「没有找到」。这里统一容错：显式给了 project 就剥掉
+               * 重复前缀；没给就按前缀试拆一次，拆出的 project/name 真存在才采用。 */
+              let name = requested;
+              let project = explicit || "";
+              if (project) {
+                if (name.startsWith(project + "/")) name = name.slice(project.length + 1);
+              } else {
+                const slash = name.indexOf("/");
+                if (slash > 0 && slash < name.length - 1) {
+                  const candidateProject = name.slice(0, slash);
+                  const candidateName = name.slice(slash + 1);
+                  if (findEntry(entries, candidateProject, candidateName)) {
+                    project = candidateProject;
+                    name = candidateName;
+                  }
+                }
+              }
+              let entry = project ? findEntry(entries, project, name) : null;
+              if (!entry) entry = entries.find((e) => e.name === name && !e.archived) || entries.find((e) => e.name === name);
+              if (!entry && name !== requested) entry = entries.find((e) => e.name === requested);
+              if (!entry) return { text: `没有找到记忆「${requested}」。` };
               recordRecall(this._state, entry, "get", this._settings);
               this.scheduleStateSave();
               const fm = [
@@ -1429,7 +1455,21 @@ export class SmartMemoryService extends TypertRemoteService {
                 state: this._state,
                 settings: this._settings,
               });
-              if (hits.length === 0) return { text: `没有匹配「${args.query}」的记忆。` };
+              if (hits.length === 0) {
+                /* 空命中多半是查询词里混进了报错原文 / UI 文案。给一条可执行的降噪建议，
+                 * 免得模型转头去猜记忆名（memory_get 猜名必然二次失败）。 */
+                const fallback = String(args.query || "")
+                  .split(/\s+/)
+                  .map((w) => w.replace(/[「」"'“”]/g, ""))
+                  .filter((w) => w.length >= 2)
+                  .slice(0, 3)
+                  .join(" ");
+                const hint =
+                  fallback && fallback !== String(args.query || "").trim() ? `，可缩窄成『${fallback}』再试` : "";
+                return {
+                  text: `没有匹配「${args.query}」的记忆。memory_find 只做名称/描述/标签/正文的词面匹配，去掉报错原文和 UI 文案、只留稳定名词（系统名、项目名、设备名、报错码）${hint}；也可以用 memory_list 先看清单。`,
+                };
+              }
               for (const h of hits) recordRecall(this._state, h.entry, "find", this._settings);
               this.scheduleStateSave();
               const lines = hits.map((h) => {
@@ -1454,7 +1494,7 @@ export class SmartMemoryService extends TypertRemoteService {
               "整理记忆库：report 看重复/遗忘/超长/持久化报告；archive 归档（可逆，不删除）；restore 恢复；consolidate 让 AI 合并重复条目（apply=true 才落地）；forget 立即执行一次自动遗忘；promote 按使用频率把常用记忆转为持久记忆（超量则降级最久未用的）；topic 把同一标签下的多条持久记忆汇总成专题；subject 让 AI 按“讲同一件事”跨项目归集，生成 专题-<主题>（每个主题只汇总一次，相关原条目全部保留）。",
             parameters: {
               action: { type: "string", required: true, description: "report | archive | restore | consolidate | forget | promote | topic | subject" },
-              names: { type: "string", description: "archive/restore 用的记忆名，逗号分隔。" },
+              names: { type: "string", description: "archive/restore 用的记忆名（也接受 project/name），topic 时表示只整理这些标签，逗号分隔。" },
               project: { type: "string", description: "限定项目 key。" },
               apply: { type: "boolean", description: "consolidate 时是否真的合并，默认 false（只预览）。" },
               max_pairs: { type: "number", description: "consolidate 最多处理几对，默认 3。" },
@@ -1472,10 +1512,16 @@ export class SmartMemoryService extends TypertRemoteService {
                 if (!names.length) return { text: "请用 names 指定要处理的记忆名。" };
                 const done = [];
                 const failed = [];
+                /* 名字既接受裸名，也接受 find/list 输出的 `project/name` 复合 id。 */
+                const pick = (raw) => {
+                  const match = (e) => Boolean(e) && (!args.project || e.project === args.project) && (action === "archive" ? !e.archived : e.archived);
+                  const byName = entries.find((e) => e.name === raw && match(e));
+                  if (byName) return byName;
+                  const byId = findEntryById(entries, raw);
+                  return match(byId) ? byId : null;
+                };
                 for (const raw of names) {
-                  const entry = entries.find(
-                    (e) => e.name === raw && (!args.project || e.project === args.project) && (action === "archive" ? !e.archived : e.archived),
-                  );
+                  const entry = pick(raw);
                   if (!entry) {
                     failed.push(`${raw}（未找到）`);
                     continue;
@@ -1507,8 +1553,19 @@ export class SmartMemoryService extends TypertRemoteService {
                 return { text: lines.join("\n") };
               }
               if (action === "topic") {
-                const result = await this.runTopicSynthesis("manual");
-                if (!result.topics.length) return { text: result.skipped ? `专题整理跳过：${result.skipped}` : "目前没有达到门槛（同一标签 ≥3 条持久记忆）的专题。" };
+                const onlyTags = String(args.names || "")
+                  .split(/[,，]/)
+                  .map((s) => s.trim().replace(/^专题-/, ""))
+                  .filter(Boolean);
+                const result = await this.runTopicSynthesis("manual", onlyTags);
+                if (!result.topics.length) {
+                  if (result.skipped) return { text: `专题整理跳过：${result.skipped}` };
+                  return {
+                    text: onlyTags.length
+                      ? `专题整理：标签「${onlyTags.join("、")}」没有可整理的候选（不足 3 条，或已有未过期的专题）。`
+                      : "目前没有达到门槛（同一标签 ≥3 条记忆）的专题。",
+                  };
+                }
                 const lines = [`专题整理：生成/更新 ${result.written.length} 条专题记忆。`];
                 for (const w of result.written) lines.push(`- ${w.id}（来源 ${w.sources} 条）`);
                 if (result.errors && result.errors.length) lines.push(`失败：${result.errors.join("；")}`);

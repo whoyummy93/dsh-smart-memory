@@ -237,7 +237,7 @@ await test("pinned memories are never demoted even over the cap", (dir) => {
   assert.ok(plan.demote.some((e) => e.name === "自动升级"));
 });
 
-await test("topics cluster persistent memories that share a tag", (dir) => {
+await test("topics cluster every memory that shares a tag, star-tagged first", (dir) => {
   const root = join(dir, "store");
   for (const [i, name] of ["A 结论", "B 结论", "C 结论"].entries()) {
     writeMemory(root, base({ name, body: `NAS 备份相关结论 ${i}。`, persistent: true, tags: ["NAS"] }));
@@ -246,7 +246,21 @@ await test("topics cluster persistent memories that share a tag", (dir) => {
   const cands = topicCandidates(loadEntries(root), settings());
   assert.equal(cands.length, 1);
   assert.equal(cands[0].topic.toLowerCase(), "nas");
+  assert.equal(cands[0].count, 4, "普通条目也进来源，否则 macOS 这类没有星标的标签永远出不了专题");
+  assert.equal(cands[0].strongCount, 3);
+});
+
+await test("a tag with no persistent memory still becomes a topic candidate", (dir) => {
+  const root = join(dir, "store");
+  for (const name of ["WiFi 握手失败", "反向 SSH 打通", "鼠须管繁体"]) {
+    writeMemory(root, base({ name, body: `${name} 的结论。`, tags: ["mac"] }));
+  }
+  writeMemory(root, base({ name: "路由器刷机", body: "刷 OpenWrt。", tags: ["router"] }));
+  const cands = topicCandidates(loadEntries(root), settings());
+  assert.equal(cands.length, 1, JSON.stringify(cands.map((c) => c.topic)));
+  assert.equal(cands[0].topic, "mac");
   assert.equal(cands[0].count, 3);
+  assert.equal(cands[0].strongCount, 0);
 });
 
 await test("curate report finds duplicates and mergeCandidates proposes pairs", (dir) => {
