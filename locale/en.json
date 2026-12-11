@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Long-term memory",
+    "description": "Long-term memory for DeepSeek Harness: memories are plain Markdown files, and the plugin adds automatic recall, LLM consolidation, usage-based promotion, a reversible forgetting curve, tag and topic rollups, volatile-fact warnings and secret redaction, with a full Settings page for the storage directory and switches."
+  }
+}

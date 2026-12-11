@@ -1,7 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 3.2c-2.1 0-3.8 1.3-4.3 3.1-1.6.5-2.7 1.9-2.7 3.6 0 .9.3 1.7.9 2.3-.3.5-.4 1-.4 1.6 0 1.9 1.5 3.4 3.4 3.4.4 1.3 1.6 2.2 3.1 2.2 1.5 0 2.7-.9 3.1-2.2 1.9 0 3.4-1.5 3.4-3.4 0-.6-.1-1.1-.4-1.6.6-.6.9-1.4.9-2.3 0-1.7-1.1-3.1-2.7-3.6-.5-1.8-2.2-3.1-4.3-3.1Z"/>
-  <path d="M12 3.2v16.2"/>
-  <path d="M8.1 8.4c1.1.7 2.4 1 3.9 1s2.8-.3 3.9-1"/>
-  <path d="M7.6 13.9c1.3.8 2.8 1.2 4.4 1.2s3.1-.4 4.4-1.2"/>
-  <circle cx="12" cy="12" r="1.05" fill="currentColor" stroke="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Long-term memory">
+  <defs>
+    <linearGradient id="memory-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b1055"/>
+      <stop offset="1" stop-color="#7b2ff7"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#memory-bg)"/>
+  <rect x="14" y="12" width="36" height="42" rx="6" fill="none" stroke="#f3e8ff" stroke-width="3.4"/>
+  <path d="M22 23h20M22 31h20M22 39h12" stroke="#e9d5ff" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="44" cy="47" r="7" fill="#22d3ee"/>
+  <path d="M44 44v6M41 47h6" stroke="#083344" stroke-width="2.4" stroke-linecap="round"/>
 </svg>
