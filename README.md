@@ -63,6 +63,15 @@ Copy-Item -Recurse -Force <仓库绝对路径> $dst
   name: dsh-smart-memory
 ```
 
+### 依赖解析（link / 松散目录安装必看）
+
+Host 半要用两个 **DSH 自带的包**：`@deepseek-ai/dsh-tools`（工具定义与参数校验）和 `@deepseek-ai/dsh-llm`（召回注入的消息构造）。它们只存在于 DSH 自己的 node_modules 图里，所以：
+
+- 装进 `profiles/<profile>/node_modules/`（方式一/二/三）→ 向上能找到 `<DSH_HOME>/profiles/node_modules/@deepseek-ai/*`，正常解析；
+- 用 `link:` 松散目录（例如 `~/.dsh/plugins/dsh-smart-memory`）→ 上级没有任何 node_modules 认识这两个包，裸 import 解析失败。
+
+0.2.9 起做了两层兜底：先按 dsh 入口（`process.argv[1]` 的真实路径）重建 require 去解析宿主包（全局 npm 装的 dsh 也能命中）；仍然拿不到时改用内置 `fallbackDefineTool`，六个工具照常注册（日志会写 `tools registered (builtin defineTool fallback)`，参数校验略简化）。`dsh-llm` 拿不到时只有「自动召回注入」降级为跳过，其余功能不受影响。日志在 `<DSH_HOME>/state/dsh-smart-memory/curation.log`。
+
 ### 首次配置
 
 1. 打开 DSH → 设置 → **记忆库**（order 35）。

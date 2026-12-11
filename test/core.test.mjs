@@ -27,7 +27,7 @@ import {
   renameWithRetry, sleepSync, projectLabel, projectKeyFromPath, localStamp, GLOBAL_PROJECT, MEMORY_TYPES,
   scanStoreSecrets, secretsOverview, __test__ as coreTest,
   defaultSecretsFile, resolveSecretsFile, legacySecretsFile, migrateSecretsFile, recoverSecretsFromBackups,
-  promptSafeText,
+  promptSafeText, fallbackDefineTool,
 } from "../memory-core.mjs";
 import {
   detectSecrets, redactText, readSecrets, writeSecrets, upsertSecret, secretRefs,
@@ -811,6 +811,48 @@ await test("subject names spelled differently resolve to one topic", (dir) => {
     cfg,
   );
   assert.equal(groups.length, 0, "同名的已有专题与两种拼写都不再新建");
+});
+
+/* ------------------------------------------------------------------ */
+
+await test("fallbackDefineTool compiles the author spec the way the host does", async () => {
+  const tool = fallbackDefineTool({
+    name: "demo_tool",
+    description: "演示",
+    parameters: {
+      name: { type: "string", required: true, description: "名字" },
+      type: { type: "string", required: true, enum: ["a", "b"] },
+      count: { type: "number", description: "可选数字" },
+      tags: { type: "array", items: { type: "string" } },
+      deep: { type: "object", properties: { inner: { type: "boolean", required: true } } },
+    },
+    output: {
+      schema: { type: "object", additionalProperties: false, properties: { text: { type: "string", required: true } } },
+      render: (_args, value) => value.text,
+    },
+    isConcurrencySafe: () => true,
+    timeoutMs: 5000,
+    execute: async (args) => ({ text: `ok ${args.name}` }),
+  });
+
+  assert.equal(tool.name, "demo_tool");
+  assert.equal(tool.parameters.type, "object");
+  assert.deepEqual([...tool.parameters.required].sort(), ["name", "type"], "required 提升到父级");
+  assert.equal(tool.parameters.properties.name.required, undefined, "属性上不再保留 required");
+  assert.deepEqual(tool.parameters.properties.type.enum, ["a", "b"]);
+  assert.equal(tool.parameters.properties.count.type, "number");
+  assert.equal(tool.parameters.properties.tags.items.type, "string");
+  assert.deepEqual(tool.parameters.properties.deep.required, ["inner"], "嵌套对象也要提升");
+  assert.equal(tool.output.schema.additionalProperties, false);
+  assert.deepEqual(tool.output.schema.required, ["text"]);
+  assert.equal(tool.timeoutMs, 5000);
+  assert.equal(tool.isConcurrencySafe(), true);
+
+  await assert.rejects(() => tool.execute({ type: "a" }, {}), /name is required/);
+  await assert.rejects(() => tool.execute({ name: "x", type: "c" }, {}), /type must be one of/);
+  await assert.rejects(() => tool.execute({ name: "x", type: "a", count: "5" }, {}), /count must be number/);
+  assert.deepEqual(await tool.execute({ name: "x", type: "a" }, {}), { text: "ok x" });
+  assert.equal(tool.output.render({}, { text: "渲染" }), "渲染");
 });
 
 /* ------------------------------------------------------------------ */

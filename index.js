@@ -30,8 +30,10 @@
  * it (both register the same tool names).
  */
 
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Remote, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
 import { Service } from "@deepseek-ai/cordis";
 import {
@@ -48,6 +50,7 @@ import {
   detectSecrets,
   effectiveHalfLife,
   evaluatePromotion,
+  fallbackDefineTool,
   findEntry,
   findEntryById,
   importanceOf,
@@ -161,6 +164,51 @@ const TEXT_OUTPUT = {
   },
   render: (_args, value) => [{ type: "text", text: value.text }],
 };
+
+/**
+ * Import a package that ships inside DSH itself (`@deepseek-ai/dsh-tools`,
+ * `@deepseek-ai/dsh-llm`).
+ *
+ * Those packages only exist in DSH's own node_modules graph, so a bare
+ * specifier resolves from a `file:` install and from any path under
+ * `<DSH_HOME>/profiles/`, but NOT from a link-installed plugin directory such
+ * as `~/.dsh/plugins/dsh-smart-memory` (nothing above it knows the packages).
+ * When the plain import fails we retry anchored at the DSH entry point, which
+ * *is* inside that graph, and only then let the caller fall back.
+ */
+function hostImportAnchors() {
+  const anchors = [];
+  const add = (candidate) => {
+    if (!candidate) return;
+    try {
+      anchors.push(realpathSync(candidate));
+    } catch {
+      anchors.push(candidate);
+    }
+  };
+  add(process.argv && process.argv[1]);
+  add(process.execPath);
+  return anchors;
+}
+
+async function importHost(specifier) {
+  let firstError;
+  try {
+    return await import(specifier);
+  } catch (error) {
+    firstError = error;
+  }
+  for (const anchor of hostImportAnchors()) {
+    try {
+      const resolveFromHost = createRequire(pathToFileURL(anchor));
+      const resolved = resolveFromHost.resolve(specifier);
+      return await import(pathToFileURL(resolved).href);
+    } catch {
+      /* try the next anchor */
+    }
+  }
+  throw firstError || new Error(`cannot resolve ${specifier}`);
+}
 
 export class SmartMemoryService extends TypertRemoteService {
   constructor(ctx, config) {
@@ -325,7 +373,7 @@ export class SmartMemoryService extends TypertRemoteService {
 
         let message;
         try {
-          const { createUserMessage } = await import("@deepseek-ai/dsh-llm");
+          const { createUserMessage } = await importHost("@deepseek-ai/dsh-llm");
           message = createUserMessage({
             content: [{ type: "text", text }],
             source: { kind: "memory-recall", form: "instructions" },
@@ -1255,8 +1303,20 @@ export class SmartMemoryService extends TypertRemoteService {
 
   registerTools() {
     this._toolState = { registered: 0, skipped: [], error: "" };
-    import("@deepseek-ai/dsh-tools")
-      .then(({ defineTool }) => {
+    importHost("@deepseek-ai/dsh-tools")
+      .then((hostModule) => {
+        const defineTool = hostModule && typeof hostModule.defineTool === "function" ? hostModule.defineTool : null;
+        if (defineTool) return { defineTool, local: false };
+        this.writeLog("dsh-tools 没有导出 defineTool，改用内置实现");
+        return { defineTool: fallbackDefineTool, local: true };
+      })
+      .catch((error) => {
+        this.writeLog(
+          `dsh-tools 不可解析，改用内置 defineTool 兜底（建议把 @deepseek-ai/dsh-tools 放进插件的 node_modules，或改用 file:/bundle 安装）：${error && error.message ? error.message : error}`,
+        );
+        return { defineTool: fallbackDefineTool, local: true };
+      })
+      .then(({ defineTool, local }) => {
         const tools = this._ctx.get("tools");
         if (!tools || typeof tools.register !== "function") return;
         const register = (definition) => {
@@ -1669,7 +1729,7 @@ export class SmartMemoryService extends TypertRemoteService {
           }),
         );
 
-        this.writeLog("tools registered");
+        this.writeLog(local ? "tools registered (builtin defineTool fallback)" : "tools registered");
       })
       .catch((error) => {
         this._toolState = { registered: 0, skipped: [], error: String((error && error.message) || error) };

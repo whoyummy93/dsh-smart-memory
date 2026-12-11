@@ -2239,6 +2239,108 @@ export function rebuildAllIndexes(root) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Tool definition fallback                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Compile one author-facing value spec into plain JSON Schema.
+ *
+ * Mirrors the subset of `@deepseek-ai/dsh-tools`' compiler that this plugin
+ * actually writes: `type` / `description` / `enum` / `const` / `items` /
+ * `properties` / `additionalProperties` / `oneOf`, with author-only
+ * `required: true` on a property hoisted to the parent's `required` array.
+ */
+function compileValueSpec(spec) {
+  const schema = {};
+  if (!spec || typeof spec !== "object") return schema;
+  if (Array.isArray(spec.oneOf)) schema.oneOf = spec.oneOf.map((s) => compileValueSpec(s));
+  if (typeof spec.type === "string" && spec.type !== "json") schema.type = spec.type;
+  if (typeof spec.description === "string" && spec.description) schema.description = spec.description;
+  if (Array.isArray(spec.enum)) schema.enum = [...spec.enum];
+  if (Object.hasOwn(spec, "const")) schema.const = spec.const;
+  if (spec.properties && typeof spec.properties === "object") {
+    const map = compilePropertyMap(spec.properties);
+    schema.properties = map.properties;
+    if (map.required.length) schema.required = map.required;
+  }
+  if (spec.items) schema.items = compileValueSpec(spec.items);
+  if (Object.hasOwn(spec, "additionalProperties")) schema.additionalProperties = spec.additionalProperties;
+  return schema;
+}
+
+/** Compile one implicit property map, collecting per-property requiredness. */
+function compilePropertyMap(map) {
+  const properties = {};
+  const required = [];
+  for (const [key, spec] of Object.entries(map && typeof map === "object" ? map : {})) {
+    if (spec && typeof spec === "object" && spec.required === true) required.push(key);
+    properties[key] = compileValueSpec(spec);
+  }
+  return { properties, required };
+}
+
+/** Path-qualified argument violations for the fallback tool wrapper. */
+function validateAgainstParameters(parameters, args) {
+  const violations = [];
+  const value = args && typeof args === "object" && !Array.isArray(args) ? args : {};
+  for (const [key, spec] of Object.entries(parameters.properties || {})) {
+    const given = value[key];
+    const missing = given === undefined || given === null || given === "";
+    if ((parameters.required || []).includes(key) && missing) {
+      violations.push(`${key} is required`);
+      continue;
+    }
+    if (missing) continue;
+    const type = spec.type;
+    const ok =
+      type === undefined ||
+      (type === "string" && typeof given === "string") ||
+      (type === "boolean" && typeof given === "boolean") ||
+      (type === "number" && typeof given === "number") ||
+      (type === "integer" && Number.isInteger(given)) ||
+      (type === "array" && Array.isArray(given)) ||
+      (type === "object" && typeof given === "object" && !Array.isArray(given));
+    if (!ok) violations.push(`${key} must be ${type}`);
+    else if (Array.isArray(spec.enum) && !spec.enum.includes(given)) violations.push(`${key} must be one of: ${spec.enum.join(", ")}`);
+  }
+  return violations;
+}
+
+/**
+ * Local stand-in for `defineTool` from `@deepseek-ai/dsh-tools`.
+ *
+ * The host package lives in dsh's own node_modules graph; a plugin installed by
+ * link (e.g. `~/.dsh/plugins/<name>`) cannot always resolve it, which used to
+ * abort tool registration entirely. This keeps the six memory tools working
+ * with the same wire shape (JSON Schema parameters, `{ text }` output), at the
+ * cost of the host's richer argument-error types.
+ */
+export function fallbackDefineTool(options) {
+  const { properties, required } = compilePropertyMap(options.parameters || {});
+  const parameters = { type: "object", properties, ...(required.length ? { required } : {}) };
+  const outputSchema = compileValueSpec(options.output && options.output.schema);
+  const render = options.output && options.output.render;
+  const execute = options.execute;
+  return {
+    name: options.name,
+    description: options.description,
+    parameters,
+    output: {
+      schema: outputSchema,
+      ...(typeof render === "function" ? { render: (args, value) => render(args, value) } : {}),
+    },
+    ...(options.deferLoading === true ? { deferLoading: true } : {}),
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    ...(typeof options.isConcurrencySafe === "function" ? { isConcurrencySafe: options.isConcurrencySafe } : {}),
+    async execute(args, exec) {
+      const violations = validateAgainstParameters(parameters, args);
+      if (violations.length) throw new Error(`invalid arguments: ${violations.join("; ")}`);
+      return execute(args, exec);
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
 /* LLM helpers                                                         */
 /* ------------------------------------------------------------------ */
 
