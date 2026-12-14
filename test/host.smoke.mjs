@@ -138,7 +138,7 @@ await check("overview reports paths, defaults, counts and AI route", async () =>
   assert.equal(d.tools.registered, 6);
   assert.deepEqual(d.tools.skipped, []);
   assert.equal(d.tools.error, "");
-  assert.equal(d.secrets.file, join(dir, "store", "secrets.env"), "secret env file follows the memory directory");
+  assert.equal(d.secrets.file, join(dir, "store", "secrets.md"), "secret env file follows the memory directory");
 });
 
 await check("create / list / get / search / recallTest round-trip", async () => {
@@ -256,31 +256,31 @@ await check("secrets redact on write, list masked, reveal on demand", async () =
   assert.equal(revealed.value, token);
 
   const raw = readFileSync(secrets.file, "utf8");
-  assert.match(raw, /# dsh-smart-memory secrets/);
+  assert.match(raw, /# 凭据库|dsh-smart-memory secrets/);
   assert.match(raw, new RegExp(`${key}=`));
 });
 
 await check("secrets env follows a storage directory change", async () => {
   const before = value(await service.secrets()).file;
-  assert.equal(before, join(dir, "store", "secrets.env"));
+  assert.equal(before, join(dir, "store", "secrets.md"));
   assert.ok(existsSync(before), "secrets file already written");
   const nextRoot = join(dir, "store2");
   const res = value(await service.setSettings({ storageRoot: nextRoot }));
   assert.equal(res.root, nextRoot);
   const after = value(await service.secrets()).file;
-  assert.equal(after, join(nextRoot, "secrets.env"), "新目录接管秘钥表");
+  assert.equal(after, join(nextRoot, "secrets.md"), "新目录接管秘钥表");
   assert.ok(existsSync(after), "秘钥表跟着搬过去了");
   assert.ok(!existsSync(before), "旧文件改名保留");
   const gi = join(nextRoot, ".gitignore");
-  assert.ok(existsSync(gi) && readFileSync(gi, "utf8").includes("secrets.env"), "新目录带 .gitignore");
+  assert.ok(existsSync(gi) && readFileSync(gi, "utf8").includes("secrets.md"), "新目录带 .gitignore");
   // Put the store back so the remaining cases see the original memories.
   const back = value(await service.setSettings({ storageRoot: join(dir, "store") }));
   assert.equal(back.root, join(dir, "store"));
-  assert.equal(value(await service.secrets()).file, join(dir, "store", "secrets.env"));
+  assert.equal(value(await service.secrets()).file, join(dir, "store", "secrets.md"));
 });
 
 await check("secrets env also follows a custom secrets.file path", async () => {
-  const base = join(dir, "store", "secrets.env");
+  const base = join(dir, "store", "secrets.md");
   assert.equal(value(await service.secrets()).file, base);
   const custom = join(dir, "creds", "own.env");
   const res = value(await service.setSettings({ secrets: { file: custom } }));

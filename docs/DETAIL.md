@@ -289,7 +289,7 @@ handler 的返回是 `{kind:"success"|"error", text}`，直接显示在会话里
 
 ```
 body ─ detectSecrets ─► upsertSecret(相同值复用 KEY) ─► redactText
-     ─► 正文只留 {{secret:KEY}} ─► writeSecrets(secrets.env)
+     ─► 正文只留 {{secret:KEY}} ─► writeSecrets(secrets.md)
 ```
 
 - KEY 格式：`SM_<KIND>_<来源slug≤18>_<sha8(值)>`，全大写；同值必然同 KEY（换来源也不新建）
@@ -307,12 +307,12 @@ body ─ detectSecrets ─► upsertSecret(相同值复用 KEY) ─► redactTex
 - `markUsage` 在每次写入/设置页刷新时重算引用，未被引用的条目保留但标注「未被引用」
 - `memory_get` 默认 `revealInGet: false`，正文里保留占位符；只有显式 `revealSecret` / `memory_secret get` 才展开
 - 存量记忆用 `memory_secret scan`（设置页「扫描存量」）批量脱敏；已含占位符的文本不会被重复处理
-- 默认位置跟记忆目录走：`<storageRoot>/secrets.env`（`resolveSecretsFile` 空值即此路径），
+- 默认位置跟记忆目录走：`<storageRoot>/secrets.md`（`resolveSecretsFile` 空值即此路径），
   另有 `secrets.file` 可指定绝对路径；启动时 `migrateSecretsFile` 把旧位置
-  `<DSH_HOME>/state/dsh-smart-memory/secrets.env` 搬过来（原文件改名保留）
-- 搬运/首次创建时会往记忆目录补 `.gitignore`（`secrets.env`、`secrets.env.*`），
+  `<DSH_HOME>/state/dsh-smart-memory/secrets.md` 搬过来（原文件改名保留）
+- 搬运/首次创建时会往记忆目录补 `.gitignore`（`secrets.md`、`secrets.md.*`），
   防止 Obsidian 同步或 git 把凭据带出去
-- `recoverSecretsFromBackups`：目标文件解析出 0 条时，扫同目录 `secrets.env.*` 快照 +
+- `recoverSecretsFromBackups`：目标文件解析出 0 条时，扫同目录 `secrets.md.*` 快照 +
   旧 state 目录，取内容最全/最新的一份写回；命中则记一条
   `secrets env was empty, restored N keys from <源>`。空不会被当成"用户清空"直接落盘
 - `relocateSecrets(prev, next)`：`storageRoot` 或 `secrets.file` 变化后统一处理搬家——

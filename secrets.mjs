@@ -31,6 +31,23 @@ export const SECRET_REF_RE = /\{\{secret:([A-Za-z0-9_.\-]{1,120})\}\}/g;
  */
 export const SECRET_REF_LOOSE_RE = /\{\{secret:[^}\r\n]{1,200}\}\}/g;
 export const SECRET_FILE = "secrets.env";
+/**
+ * Markdown-first credential store. `secrets.md` wraps the same `KEY=VALUE`
+ * lines in a fenced block so the whole memory directory stays plain markdown
+ * (one folder, no database, no env file) and still reads fine in Obsidian.
+ */
+export const SECRET_MD_FILE = "secrets.md";
+
+/**
+ * Pull the env payload out of a markdown store; plain `.env` files pass through.
+ * Reads every fenced block so a hand-added second block is not silently ignored.
+ */
+function envPayload(text, file) {
+  const raw = String(text || "");
+  if (!/\.md$/i.test(String(file || ""))) return raw;
+  const blocks = [...raw.matchAll(/```[a-zA-Z]*[ \t]*\r?\n([\s\S]*?)```/g)].map((m) => m[1]);
+  return blocks.length ? blocks.join("\n") : raw;
+}
 
 export const SECRET_KINDS = ["token", "apikey", "password", "privkey", "bearer", "jwt", "authurl", "secret", "idcard"];
 
@@ -160,7 +177,7 @@ export function readSecrets(file) {
     return out;
   }
   let pending = [];
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of envPayload(text, file).split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) {
       pending = [];
@@ -266,7 +283,7 @@ function writeEnvFile(file, text, attempts = 5) {
 /** Count `KEY=…` lines, including ones the parser rejects (they still deserve to survive). */
 function rawKeyLines(file) {
   try {
-    return readFileSync(file, "utf8")
+    return envPayload(readFileSync(file, "utf8"), file)
       .split(/\r?\n/)
       .filter((line) => /^[^#\s][^=]*=/.test(line.trim())).length;
   } catch {
@@ -295,7 +312,21 @@ export function writeSecrets(file, store) {
     const safe = /[\s#"']/.test(entry.value) ? JSON.stringify(entry.value) : entry.value;
     lines.push(`${entry.key}=${safe}`, "");
   }
-  writeEnvFile(file, lines.join("\n"));
+  const body = lines.join("\n");
+  const out = /\.md$/i.test(String(file))
+    ? [
+        "# 凭据库（secrets.md）",
+        "",
+        "> 记忆正文只保留 `{{secret:KEY}}` 引用，真值只出现在下面的代码块里。",
+        "> 可手工编辑；每行 `KEY=VALUE`，KEY 即唯一主键，同一值共用一个 KEY。",
+        "",
+        "```env",
+        body.replace(/\n+$/, ""),
+        "```",
+        "",
+      ].join("\n")
+    : body;
+  writeEnvFile(file, out);
 }
 
 /** Collect `{{secret:KEY}}` references from one memory body. */

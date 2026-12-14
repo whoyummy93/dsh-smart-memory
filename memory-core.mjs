@@ -57,10 +57,10 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { homedir } from "node:os";
-import { readSecrets, writeSecrets, redactText, detectSecrets, secretRefs, markUsage, maskValue, upsertSecret, SECRET_FILE } from "./secrets.mjs";
+import { readSecrets, writeSecrets, redactText, detectSecrets, secretRefs, markUsage, maskValue, upsertSecret, SECRET_FILE, SECRET_MD_FILE } from "./secrets.mjs";
 
 // Convenience re-exports so the Host half and the tests only import this module.
-export { readSecrets, writeSecrets, redactText, detectSecrets, secretRefs, maskValue, markUsage, upsertSecret, SECRET_FILE };
+export { readSecrets, writeSecrets, redactText, detectSecrets, secretRefs, maskValue, markUsage, upsertSecret, SECRET_FILE, SECRET_MD_FILE };
 export { revealText, secretKey, SECRET_REF_PREFIX, SECRET_KINDS, kindToken } from "./secrets.mjs";
 
 export const MEMORY_TYPES = ["user", "feedback", "reference", "project", "other"];
@@ -69,6 +69,12 @@ export const INDEX_FILE = "MEMORY.md";
 export const SUMMARY_FILE = "memory_summary.md";
 /** Optional cwd → project-key mapping, read from `<storageRoot>/project-aliases.json`. */
 export const PROJECT_ALIASES_FILE = "project-aliases.json";
+/**
+ * Markdown-first project alias table. `<storageRoot>/记忆约定.md` 里写
+ * `- <路径> => <域>` 或两列表格即可；它比 JSON 更适合留在 Obsidian 里阅读，
+ * 也是「只依赖 md」模式下的默认位置。JSON 仍作为兼容兜底。
+ */
+export const MEMORY_CONVENTION_FILE = "记忆约定.md";
 export const ARCHIVE_DIR = "archive";
 export const STATE_FILE = "state.json";
 export const SETTINGS_FILE = "settings.json";
@@ -230,23 +236,68 @@ export function sanitizeSegment(input, fallback = "") {
  * case-insensitive because Windows and default macOS fold case. Missing or
  * broken file = no aliases, never an error.
  */
+/**
+ * Parse `路径 => 域` 列表或两列表格。表格必须两列以上；表头与分隔行跳过。
+ * 路径里允许出现表格竖线以外的任意字符，反引号会被剥掉。
+ */
+export function parseAliasTable(text) {
+  const out = {};
+  let inCode = false;
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (/^```/.test(line)) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode || !line) continue;
+    if (/^[-*+]\s+/.test(line)) {
+      const m = /^[-*+]\s+`?(.+?)`?\s*(?:=>|→|＝>)\s*`?([^\s`]+)`?\s*$/.exec(line);
+      if (m) out[m[1].trim()] = m[2].trim();
+      continue;
+    }
+    if (line.startsWith("|")) {
+      const cells = line.split("|").map((c) => c.trim()).filter(Boolean);
+      if (cells.length < 2) continue;
+      if (/^[-: ]+$/.test(cells[0])) continue;
+      if (cells[0] === "路径" || cells[1] === "域") continue;
+      const key = cells[0].replace(/^`+|`+$/g, "").trim();
+      const value = cells[1].replace(/^`+|`+$/g, "").trim();
+      if (key && value) out[key] = value;
+    }
+  }
+  return out;
+}
+
+/**
+ * cwd → project alias table.
+ *
+ * Markdown first (`记忆约定.md`, keeps the store pure markdown and readable in
+ * Obsidian), then the legacy `project-aliases.json` for already-deployed
+ * machines. Missing/broken files are never an error.
+ */
 export function loadProjectAliases(root) {
+  const out = {};
+  try {
+    const md = readTextSafe(join(root, MEMORY_CONVENTION_FILE));
+    if (md) Object.assign(out, parseAliasTable(md));
+  } catch {
+    /* ignore */
+  }
   try {
     const text = readTextSafe(join(root, PROJECT_ALIASES_FILE));
-    if (!text) return {};
-    const data = JSON.parse(text);
-    const src = data && typeof data === "object" && data.aliases && typeof data.aliases === "object" ? data.aliases : data;
-    if (!src || typeof src !== "object") return {};
-    const out = {};
-    for (const [key, value] of Object.entries(src)) {
-      if (typeof key !== "string" || !key.trim()) continue;
-      if (typeof value !== "string" || !value.trim()) continue;
-      out[key.trim()] = value.trim();
+    if (text) {
+      const data = JSON.parse(text);
+      const src = data && typeof data === "object" && data.aliases && typeof data.aliases === "object" ? data.aliases : data;
+      for (const [key, value] of Object.entries(src || {})) {
+        if (typeof key !== "string" || !key.trim()) continue;
+        if (typeof value !== "string" || !value.trim()) continue;
+        if (!(key.trim() in out)) out[key.trim()] = value.trim();
+      }
     }
-    return out;
   } catch {
-    return {};
+    /* ignore */
   }
+  return out;
 }
 
 /**
@@ -437,13 +488,14 @@ export function logPath(home) {
 }
 
 /**
- * Default secrets env file: it lives next to the markdown store, i.e.
- * `<storageRoot>/secrets.env`, so one directory setting owns both the memories
- * and the credentials they reference. Empty `secrets.file` means this path.
+ * Default credential store: it lives next to the markdown store, i.e.
+ * `<storageRoot>/secrets.md`, so one directory setting owns both the memories
+ * and the credentials they reference, and the whole store stays plain markdown.
+ * Empty `secrets.file` means this path.
  */
 export function defaultSecretsFile(home, settings = null) {
   const root = resolveStorageRoot(home, settings && typeof settings === "object" ? settings : { storageRoot: "" });
-  return join(root, SECRET_FILE);
+  return join(root, SECRET_MD_FILE);
 }
 
 /** Pre-0.2.2 location (`<DSH_HOME>/state/dsh-smart-memory/secrets.env`), migrate-only. */
@@ -465,6 +517,20 @@ export function resolveSecretsFile(settings, home = resolveDshHome()) {
 export function migrateSecretsFile(settings, home = resolveDshHome()) {
   const target = resolveSecretsFile(settings, home);
   if (existsSync(target)) return { file: target, migrated: false };
+  /* 同级旧 env（0.2.10 之前默认写在记忆目录）→ secrets.md，旧文件改名保留。 */
+  const sibling = join(dirname(target), SECRET_FILE);
+  if (resolve(sibling) !== resolve(target) && existsSync(sibling)) {
+    try {
+      mkdirSync(dirname(target), { recursive: true });
+      const backup = `${sibling}.migrated-${Date.now()}`;
+      const store = readSecrets(sibling);
+      writeSecrets(target, store);
+      renameSync(sibling, backup);
+      return { file: target, migrated: true, from: sibling };
+    } catch (error) {
+      return { file: sibling, migrated: false, error: String(error && error.message ? error.message : error) };
+    }
+  }
   const legacy = legacySecretsFile(home);
   if (!existsSync(legacy) || resolve(legacy) === resolve(target)) return { file: target, migrated: false };
   try {
@@ -506,8 +572,15 @@ export function recoverSecretsFromBackups(file, home = resolveDshHome()) {
   } catch {
     names = [];
   }
+  const altBase = base === SECRET_MD_FILE ? SECRET_FILE : SECRET_MD_FILE;
   const candidates = names
-    .filter((name) => name !== base && name.startsWith(base) && !name.endsWith(".lock"))
+    .filter(
+      (name) =>
+        name !== base &&
+        (name.startsWith(base) || name.startsWith(altBase)) &&
+        !name.endsWith(".lock") &&
+        !name.endsWith(".tmp"),
+    )
     .map((name) => join(dir, name));
   const legacy = legacySecretsFile(home);
   if (resolve(legacy) !== resolve(file) && existsSync(legacy)) candidates.push(legacy);

@@ -24,7 +24,7 @@ DSH 自带会话，但没有跨会话的长期记忆。会话一多，同样的�
 | 标签 | 写入时自动分析并补 tag，frontmatter 与索引都会带上 |
 | 时效性 | 会过期的数字/状态（占用率、速度、端口、版本）自动打〔时效·需实测〕标记 |
 | 常用升级 | 被反复召回的记忆自动升为「持久」，带容量上限和 LRU 降级 |
-| 秘钥脱敏 | 正文只留 `{{secret:KEY}}`，真值进人类可读的 `secrets.env`，KEY 是唯一主键 |
+| 秘钥脱敏 | 正文只留 `{{secret:KEY}}`，真值进人类可读的 `secrets.md`，KEY 是唯一主键 |
 | 完整 UI | 设置页 7 个标签：记忆库 / 检索测试 / 整理 / 专题 / 秘钥 / 设置 / 总览 |
 | 多平台 | Windows / macOS / Linux 都能跑，路径、编码、文件锁、保留字全部处理过 |
 
@@ -80,24 +80,24 @@ Host 半要用两个 **DSH 自带的包**：`@deepseek-ai/dsh-tools`（工具定
    - 想和 Obsidian 共用就选到笔记库里的某个目录（例如 `<你的库>/6素材/AI记忆`，再让 `~/.dsh/memories` 指过去）
 3. 点「保存」，再点「重建索引」。
 
-运行时状态（设置、用量、日志）**不放在**记忆目录里，而是 `<DSH_HOME>/state/dsh-smart-memory/`，避免被 Obsidian 同步到手机；唯一例外是秘钥表 `secrets.env`，它默认跟着记忆目录走（`<storageRoot>/secrets.env`），插件会顺带在该目录写一条 `.gitignore` 规则，保证凭据不会被提交或同步。
+运行时状态（设置、用量、日志）**不放在**记忆目录里，而是 `<DSH_HOME>/state/dsh-smart-memory/`，避免被 Obsidian 同步到手机；唯一例外是秘钥表 `secrets.md`，它默认跟着记忆目录走（`<storageRoot>/secrets.md`），插件会顺带在该目录写一条 `.gitignore` 规则，保证凭据不会被提交或同步。
 
 ## 多端：一台机器一个工作区名，但记忆要落在同一个域
 
 同一件事在多台机器上做时，工作区绝对路径不同（`/home/me/项目`、`D:\Project`、`/Users/me/projects`），
 按 basename 推导会得到三个项目键，记忆被切碎。解决办法是给记忆库放一张**别名表**：
 
-`<storageRoot>/project-aliases.json`
+`<storageRoot>/记忆约定.md`（md 优先；老的 `project-aliases.json` 仍兼容读取）
 
-```json
-{
-  "aliases": {
-    "D:\\Project": "home-pc",
-    "/home/lenovo/项目": "dsh",
-    "/Users/me/projects": "writing"
-  }
-}
+```markdown
+| 路径 | 域 |
+| --- | --- |
+| D:\Project | home-pc |
+| /home/lenovo/项目 | dsh |
+| /Users/me/projects | writing |
 ```
+
+也支持列表写法：`- /home/lenovo/项目 => dsh`。
 
 - 键可以写**完整路径前缀**（子目录会继承父目录的域）或**裸目录名**；匹配大小写不敏感（Windows / macOS 折叠大小写）。
 - 会话省略 `project` 参数时，插件先查这张表，再退回 basename 推导。
@@ -183,7 +183,7 @@ Host 半要用两个 **DSH 自带的包**：`@deepseek-ai/dsh-tools`（工具定
 - **专题**：
   - **按主题归集（语义）**：把全部活跃记忆的名称+描述交给模型，让它找出「在讲同一件事」的条目（跨项目，名称不必相同），一次性汇总成「专题-<主题>」。原条目**全部保留**，专题只是导航层；默认手动触发，可设置每轮组数/卡片上限/刷新天数。分两种粒度：**领域级**（同一台机器/同一套系统/同一爱好领域，如「本机 PC 硬件」「NAS 存储」「MaiBot 部署」）与**管线级**（同一条流程/项目，如「H3 视频生成管线」），一条记忆可同时进一个领域组和一个管线组；名额两层各占一半
   - **标签汇总**：按标签聚合记忆簇（★/📌 排前面，普通条目补位；否则 `#mac` 这类全是普通条目的标签永远出不了专题），一键合成「专题-<tag>」；出现次数超过阈值的泛标签（本机 `pc`/`dsh`/`network` 动辄上百条）整档跳过，避免生成空壳专题；`memory_curate topic names=mac` 可点名只整理某个标签
-- **秘钥**：列出 `secrets.env` 的 KEY、脱敏值、引用数；可新增/改值/删除/扫描存量
+- **秘钥**：列出 `secrets.md` 的 KEY、脱敏值、引用数；可新增/改值/删除/扫描存量
 - **设置**：存储目录、召回、索引、遗忘、晋升、标签、时效、专题、秘钥、AI 十组参数
 - **总览**：计数、存储位置、AI 路由与今日调用、日志尾巴
 
@@ -197,8 +197,9 @@ Host 半要用两个 **DSH 自带的包**：`@deepseek-ai/dsh-tools`（工具定
 │       ├── MEMORY.md              # 该项目的索引（自动生成）
 │       └── memory_summary.md      # 摘要（自动生成）
 ├── archive/<project>/             # 归档，永远可恢复
-├── secrets.env                    # 人类可读的秘钥表（KEY=VALUE，默认跟着记忆目录）
-├── .gitignore                     # 自动写入 secrets.env 规则，凭据不入库
+├── 记忆约定.md                    # 项目别名表 + 写作约定（插件读别名表）
+├── secrets.md                    # 人类可读的秘钥表（KEY=VALUE，默认跟着记忆目录）
+├── .gitignore                     # 自动写入 secrets.md 规则，凭据不入库
 └── memory_summary.md              # 只含 global 的摘要
 
 <DSH_HOME>/state/dsh-smart-memory/
@@ -207,13 +208,27 @@ Host 半要用两个 **DSH 自带的包**：`@deepseek-ai/dsh-tools`（工具定
 └── curation.log                   # 维护日志
 ```
 
-秘钥表默认落在记忆目录里（`<storageRoot>/secrets.env`），换存储目录时它跟着走；
+## 只依赖 Markdown
+
+把这个目录整个拷走，记忆就能在另一台机器上用——**内容、配置、凭据全是 md，没有数据库**：
+
+| 依赖 | 形态 | 丢了会怎样 |
+| --- | --- | --- |
+| 记忆正文 | `projects/<域>/memory/*.md` | 真源，丢了就没了 |
+| 凭据 | `secrets.md`（代码块里 `KEY=VALUE`） | 正文里的 `{{secret:KEY}}` 变成裸指针 |
+| 项目别名 | `记忆约定.md` 的表格 | 回退到按工作区目录名推导 |
+| 索引 | `MEMORY.md`、`memory_summary.md` | 下次写入自动重建 |
+| 每机状态 | `<DSH_HOME>/state/…/settings.json`、`state.json` | 只丢用量计数与晋升历史，不影响条目 |
+
+检索也不靠索引库：每次从目录扫 md、在内存里分词打分，没有 SQLite、没有向量库、没有二进制文件。
+
+秘钥表默认落在记忆目录里（`<storageRoot>/secrets.md`），换存储目录时它跟着走；
 想分开放就在「设置 → 存储 → 秘钥文件路径」（或「秘钥」面板同名输入框）填绝对路径，
-点「选择目录」会自动补上 `/secrets.env`，点「跟随记忆目录」清空即回到默认。老版本留在
-`<DSH_HOME>/state/dsh-smart-memory/secrets.env` 的文件会在启动时自动搬进记忆目录
+点「选择目录」会自动补上 `/secrets.md`，点「跟随记忆目录」清空即回到默认。老版本留在
+`<DSH_HOME>/state/dsh-smart-memory/secrets.md` 的文件会在启动时自动搬进记忆目录
 （原文件改名为 `*.migrated-<时间戳>` 保留，不删除）。
 解析出的表如果是**空**的（插件被降级、目录切回、迁移把文件改走），启动时会先在同目录的
-`secrets.env.*` 快照和旧 state 目录里找内容最全/最新的一份恢复回来，再接受"空"这个结论，
+`secrets.md.*` 快照和旧 state 目录里找内容最全/最新的一份恢复回来，再接受"空"这个结论，
 避免一次空写入把整份凭据变成空文件。改路径时旧文件被复制过去并改名 `*.migrated-<ts>` 保留；
 新路径已经有内容时只补进"对方没有的键"，不覆盖已有值。
 
@@ -228,7 +243,7 @@ project: notes
 origin: agent
 createdAt: 1764890000000
 updatedAt: 1764890000000
-tags: "llama.cpp, 显存, qwen"
+tags: llama.cpp, 显存, qwen
 volatile: false
 persistent: true
 pinned: false
@@ -266,7 +281,7 @@ score = 相关度^1.5 × 时间衰减 × 重要度 × 使用强度 × (0.9 + 0.1
 
 写入时自动扫描（GitHub token、`sk-`、AWS、Google、HF、npm、Slack、私钥、URL 里的密码、
 居民身份证号等），
-把真值抽到 `secrets.env`，正文只留引用：
+把真值抽到 `secrets.md`，正文只留引用：
 
 ```markdown
 GitHub token 是 `{{secret:SM_TOKEN_GITHUB_1A2B3C4D}}`。
@@ -277,7 +292,7 @@ GitHub token 是 `{{secret:SM_TOKEN_GITHUB_1A2B3C4D}}`。
 `malformed prompt variable reference`，**整轮装配失败**。插件从 0.2.6 起在写入元数据时
 把花括号改写成方括号（`[secret:KEY]`），注入提示词前再兜一层，历史文件不改也不会踩。
 
-`secrets.env` 长这样（可手工编辑，KEY 是唯一主键）：
+`secrets.md` 长这样（可手工编辑，KEY 是唯一主键）：
 
 ```
 # dsh-smart-memory secrets
@@ -293,7 +308,7 @@ SM_PASSWORD_ROUTER_9F8E7D6C="a b#c"
 ```
 
 同一真值复用到不同记忆时复用同一个 KEY，不会产生副本。
-脱敏和落盘是一步完成的：命中凭据时先 `upsertSecret` 写进 `secrets.env`，再把正文里的真值换成引用，
+脱敏和落盘是一步完成的：命中凭据时先 `upsertSecret` 写进 `secrets.md`，再把正文里的真值换成引用，
 所以记忆文件里永远不会留明文。
 KEY 可以手工改成小写、带点或横线；注释里的「引用 N 处」是生成的后缀，读入时会先剥掉，不会越叠越长。
 内存里一条都没解析出来、文件里却还有 `KEY=` 行时，`writeSecrets` 会**拒绝写回**，避免把整份密钥抹掉。

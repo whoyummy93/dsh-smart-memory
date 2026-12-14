@@ -595,10 +595,10 @@ export class SmartMemoryService extends TypertRemoteService {
     }
   }
 
-  /** Keep the vault's own git clean: never commit the credential env file. */  ensureGitignore() {
+  /** Keep the vault's own git clean: never commit the credential store. */  ensureGitignore() {
     try {
       const file = join(this._root, ".gitignore");
-      const want = ["secrets.env", "secrets.env.*"];
+      const want = ["secrets.md", "secrets.md.*", "secrets.env", "secrets.env.*"];
       const text = existsSync(file) ? readFileSync(file, "utf8") : "";
       const lines = text.split(/\r?\n/).map((l) => l.trim());
       const missing = want.filter((w) => !lines.includes(w));

@@ -31,7 +31,7 @@ import {
 } from "../memory-core.mjs";
 import {
   detectSecrets, redactText, readSecrets, writeSecrets, upsertSecret, secretRefs,
-  revealText, markUsage, maskValue, secretKey, SECRET_FILE,
+  revealText, markUsage, maskValue, secretKey, SECRET_FILE, SECRET_MD_FILE,
 } from "../secrets.mjs";
 
 let pass = 0;
@@ -416,9 +416,9 @@ await test("secret env file follows the configured memory directory", (dir) => {
   const root = join(dir, "vault");
   const fakeHome = join(dir, "home");
   const settings = normalizeSettings({ storageRoot: root }, fakeHome);
-  assert.equal(defaultSecretsFile(fakeHome, settings), join(root, SECRET_FILE), "默认落在记忆目录");
-  assert.equal(resolveSecretsFile(settings, fakeHome), join(root, SECRET_FILE));
-  assert.equal(resolveSecretsFile(normalizeSettings({}, fakeHome), fakeHome), join(fakeHome, "memories", SECRET_FILE));
+  assert.equal(defaultSecretsFile(fakeHome, settings), join(root, SECRET_MD_FILE), "默认落在记忆目录（md 形态）");
+  assert.equal(resolveSecretsFile(settings, fakeHome), join(root, SECRET_MD_FILE));
+  assert.equal(resolveSecretsFile(normalizeSettings({}, fakeHome), fakeHome), join(fakeHome, "memories", SECRET_MD_FILE));
   const custom = normalizeSettings({ storageRoot: root, secrets: { file: join(dir, "creds", "own.env") } }, fakeHome);
   assert.equal(resolveSecretsFile(custom, fakeHome), join(dir, "creds", "own.env"), "显式路径优先");
 
