@@ -67,6 +67,8 @@ export const MEMORY_TYPES = ["user", "feedback", "reference", "project", "other"
 export const GLOBAL_PROJECT = "global";
 export const INDEX_FILE = "MEMORY.md";
 export const SUMMARY_FILE = "memory_summary.md";
+/** Optional cwd → project-key mapping, read from `<storageRoot>/project-aliases.json`. */
+export const PROJECT_ALIASES_FILE = "project-aliases.json";
 export const ARCHIVE_DIR = "archive";
 export const STATE_FILE = "state.json";
 export const SETTINGS_FILE = "settings.json";
@@ -217,10 +219,71 @@ export function sanitizeSegment(input, fallback = "") {
   return RESERVED_NAMES.test(out) ? out + "_" : out;
 }
 
-/** Map a workspace path to a project key (basename slug, `global` when blank). */
-export function projectKeyFromPath(workspacePath) {
+/**
+ * Read the optional cwd → project alias table shipped with the memory store.
+ *
+ * Shape (either flat or wrapped):
+ *   { "D:\\Project": "home-pc", "Project": "home-pc", "/home/me/项目": "dsh" }
+ *   { "aliases": { ... } }
+ *
+ * Keys hold either a full path prefix or a bare basename; matching is
+ * case-insensitive because Windows and default macOS fold case. Missing or
+ * broken file = no aliases, never an error.
+ */
+export function loadProjectAliases(root) {
+  try {
+    const text = readTextSafe(join(root, PROJECT_ALIASES_FILE));
+    if (!text) return {};
+    const data = JSON.parse(text);
+    const src = data && typeof data === "object" && data.aliases && typeof data.aliases === "object" ? data.aliases : data;
+    if (!src || typeof src !== "object") return {};
+    const out = {};
+    for (const [key, value] of Object.entries(src)) {
+      if (typeof key !== "string" || !key.trim()) continue;
+      if (typeof value !== "string" || !value.trim()) continue;
+      out[key.trim()] = value.trim();
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Map a workspace path to a project key.
+ *
+ * Resolution order: explicit `aliases` (longest full-path prefix wins, then
+ * basename, both case-insensitive) → basename slug → `global` when blank.
+ * The alias layer is what keeps one memory domain stable when the same job runs
+ * from `/home/me/项目`, `D:\Project` or `/Users/me/projects` on different machines.
+ */
+export function projectKeyFromPath(workspacePath, aliases) {
   if (typeof workspacePath !== "string" || workspacePath.trim().length === 0) return GLOBAL_PROJECT;
-  const base = workspacePath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "";
+  const raw = workspacePath.trim().replace(/[\\/]+$/, "");
+  const base = raw.split(/[\\/]/).pop() || "";
+  if (aliases && typeof aliases === "object") {
+    const norm = (s) => String(s).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const target = norm(raw);
+    let bestKey = "";
+    let bestValue = "";
+    for (const key of Object.keys(aliases)) {
+      const k = norm(key);
+      if (!k) continue;
+      if ((target === k || target.startsWith(k + "/")) && k.length > bestKey.length) {
+        bestKey = k;
+        bestValue = aliases[key];
+      }
+    }
+    if (bestKey) {
+      return sanitizeSegment(String(bestValue), GLOBAL_PROJECT);
+    }
+    const lowerBase = base.toLowerCase();
+    for (const key of Object.keys(aliases)) {
+      if (key.toLowerCase() === lowerBase) {
+        return sanitizeSegment(String(aliases[key]), GLOBAL_PROJECT);
+      }
+    }
+  }
   return sanitizeSegment(base, GLOBAL_PROJECT);
 }
 
@@ -738,7 +801,22 @@ export function serializeMemory(entry) {
   if (entry.archivedReason) fields.push(["archivedReason", entry.archivedReason]);
   if (entry.mergedFrom) fields.push(["mergedFrom", entry.mergedFrom]);
   if (entry.revisionCount) fields.push(["revisionCount", num(entry.revisionCount)]);
-  for (const [k, v] of fields) lines.push(`${k}: ${yamlScalar(v)}`);
+  for (const [k, v] of fields) {
+    /* Obsidian reads `tags: a, b` as a plain scalar but treats a quoted
+     * `"a, b"` as a single literal tag; the comma join must stay unquoted.
+     * Individual tags are normalized on write, so strip the few characters
+     * that would still be YAML-significant here. */
+    if (k === "tags") {
+      const safe = String(v)
+        .split(",")
+        .map((t) => t.trim().replace(/[#[\]{}:]/g, ""))
+        .filter(Boolean)
+        .join(", ");
+      if (safe) lines.push(`tags: ${safe}`);
+      continue;
+    }
+    lines.push(`${k}: ${yamlScalar(v)}`);
+  }
   lines.push("---", "", String(entry.body || "").replace(/\r\n/g, "\n").replace(/\s+$/, ""), "");
   return lines.join("\n");
 }

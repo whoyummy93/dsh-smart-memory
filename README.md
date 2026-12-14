@@ -82,6 +82,32 @@ Host 半要用两个 **DSH 自带的包**：`@deepseek-ai/dsh-tools`（工具定
 
 运行时状态（设置、用量、日志）**不放在**记忆目录里，而是 `<DSH_HOME>/state/dsh-smart-memory/`，避免被 Obsidian 同步到手机；唯一例外是秘钥表 `secrets.env`，它默认跟着记忆目录走（`<storageRoot>/secrets.env`），插件会顺带在该目录写一条 `.gitignore` 规则，保证凭据不会被提交或同步。
 
+## 多端：一台机器一个工作区名，但记忆要落在同一个域
+
+同一件事在多台机器上做时，工作区绝对路径不同（`/home/me/项目`、`D:\Project`、`/Users/me/projects`），
+按 basename 推导会得到三个项目键，记忆被切碎。解决办法是给记忆库放一张**别名表**：
+
+`<storageRoot>/project-aliases.json`
+
+```json
+{
+  "aliases": {
+    "D:\\Project": "home-pc",
+    "/home/lenovo/项目": "dsh",
+    "/Users/me/projects": "writing"
+  }
+}
+```
+
+- 键可以写**完整路径前缀**（子目录会继承父目录的域）或**裸目录名**；匹配大小写不敏感（Windows / macOS 折叠大小写）。
+- 会话省略 `project` 参数时，插件先查这张表，再退回 basename 推导。
+- 文件不存在或格式坏了不报错，只是回到旧行为；缓存 5 秒，改完不用重启。
+- `memory_save` 新增 `device` 参数（`win` / `linux` / `mac` / `nas` / `android`）：
+  只在一台机器成立的结论传上它，插件会自动追加 `dev-<device>` 标签。
+
+标签写入也改了：`tags: a, b` 保持裸标量，不再整体加引号——否则 Obsidian 会把 `"a, b"` 当成
+一个标签，标签视图和检索都会坏掉。
+
 ## 工具
 
 插件注册 6 个模型工具：

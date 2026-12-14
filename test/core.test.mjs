@@ -24,7 +24,7 @@ import {
   splitBody, composeBody, trimHistory, REVISION_HEADING,
   sanitizeSegment, expandRoot, resolveStorageRoot, normalizeSettings, DEFAULT_SETTINGS,
   loadSettings, saveSettings, settingsPath, atomicWriteText, readTextSafe, withStoreLock, isInside,
-  renameWithRetry, sleepSync, projectLabel, projectKeyFromPath, localStamp, GLOBAL_PROJECT, MEMORY_TYPES,
+  renameWithRetry, sleepSync, projectLabel, projectKeyFromPath, loadProjectAliases, localStamp, GLOBAL_PROJECT, MEMORY_TYPES,
   scanStoreSecrets, secretsOverview, __test__ as coreTest,
   defaultSecretsFile, resolveSecretsFile, legacySecretsFile, migrateSecretsFile, recoverSecretsFromBackups,
   promptSafeText, fallbackDefineTool,
@@ -76,7 +76,9 @@ await test("write → read roundtrip keeps frontmatter and rebuilds indexes", (d
   assert.ok(existsSync(file), "memory file exists");
   const text = readFileSync(file, "utf8");
   assert.match(text, /^---\n/, "frontmatter starts the file");
-  assert.match(text, /tags: "nas, 备份"/);
+  /* Obsidian 把 `tags: "a, b"` 当成一个整串标签，逗号连接必须保持裸标量。 */
+  assert.match(text, /tags: nas, 备份/);
+  assert.doesNotMatch(text, /tags: "/);
   const parsed = parseFrontmatter(text);
   assert.equal(parsed.fields.name, "测试条目");
   assert.ok(existsSync(join(root, "projects", "demo", "MEMORY.md")), "project index generated");
@@ -538,6 +540,30 @@ await test("path helpers are cross-platform and reject reserved names", (dir) =>
   assert.ok(!isInside(join(home, "a"), join(home, "b")));
   assert.equal(projectLabel("global"), "全局");
   assert.ok(projectKeyFromPath(join(home, "notes", "库")).includes("库"));
+});
+
+await test("project aliases keep one domain across machines and path spellings", (dir) => {
+  const root = join(dir, "store");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(
+    join(root, "project-aliases.json"),
+    JSON.stringify({
+      aliases: {
+        "D:\\Project": "home-pc",
+        "/home/lenovo/项目": "dsh",
+        "/Users/fun/projects": "writing",
+      },
+    }),
+    "utf8",
+  );
+  const aliases = loadProjectAliases(root);
+  assert.equal(projectKeyFromPath("D:\\Project", aliases), "home-pc");
+  assert.equal(projectKeyFromPath("d:\\project\\sub", aliases), "home-pc", "full-path match folds case");
+  assert.equal(projectKeyFromPath("/home/lenovo/项目/gen", aliases), "dsh", "subdirectory keeps its root domain");
+  assert.equal(projectKeyFromPath("/Users/fun/projects", aliases), "writing");
+  assert.equal(projectKeyFromPath("/tmp/elsewhere", aliases), "elsewhere", "unmapped path falls back to basename");
+  assert.equal(projectKeyFromPath("", aliases), "global");
+  assert.deepEqual(loadProjectAliases(join(dir, "missing")), {}, "missing table is not an error");
 });
 
 await test("settings persist, deep-merge sections and quarantine corrupt files", (dir) => {

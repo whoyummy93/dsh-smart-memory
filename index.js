@@ -57,6 +57,7 @@ import {
   lastTouch,
   listProjects,
   loadEntries,
+  loadProjectAliases,
   loadSettings,
   loadState,
   logPath,
@@ -133,14 +134,34 @@ function ok(value) {
   return { ok: true, value };
 }
 
-function resolveToolProject(exec, projectArg) {
+/**
+ * Cached `<storageRoot>/project-aliases.json` (5s TTL).
+ * The alias table is what keeps one project key stable across machines whose
+ * workspaces live at different absolute paths.
+ */
+const aliasCache = new Map();
+function aliasesFor(root) {
+  const now = Date.now();
+  const cached = aliasCache.get(root);
+  if (cached && now - cached.ts < 5000) return cached.aliases;
+  const aliases = loadProjectAliases(root);
+  aliasCache.set(root, { aliases, ts: now });
+  return aliases;
+}
+
+/** Invalidate the alias cache (called when settings/storage root change). */
+function resetAliasCache() {
+  aliasCache.clear();
+}
+
+function resolveToolProject(exec, projectArg, aliases) {
   const explicit = typeof projectArg === "string" ? projectArg.trim() : "";
   if (explicit) return explicit === GLOBAL_PROJECT ? GLOBAL_PROJECT : explicit;
   const agent = exec && exec.agent;
   const header = agent && agent.session && agent.session.header;
   const cwd = header && typeof header.cwd === "string" ? header.cwd : "";
   if (!cwd) throw new Error('无法确定当前会话的工作区项目；请显式传入 project 参数（"global" 表示全局记忆）。');
-  return projectKeyFromPath(cwd);
+  return projectKeyFromPath(cwd, aliases);
 }
 
 /** Extract plain user text from an array of pre-step messages. */
@@ -286,7 +307,7 @@ export class SmartMemoryService extends TypertRemoteService {
             const header = agent && agent.session && agent.session.header;
             const cwd = header && typeof header.cwd === "string" ? header.cwd : "";
             if (!cwd) return "";
-            const project = projectKeyFromPath(cwd);
+            const project = projectKeyFromPath(cwd, aliasesFor(this._root));
             const now = Date.now();
             const key =
               project +
@@ -328,7 +349,7 @@ export class SmartMemoryService extends TypertRemoteService {
 
         const agent = payload.agent;
         const cwd = (agent && agent.session && agent.session.header && agent.session.header.cwd) || "";
-        const project = projectKeyFromPath(cwd);
+        const project = projectKeyFromPath(cwd, aliasesFor(this._root));
         let set = this._seen.get(agent);
         if (!set) {
           set = new Set();
@@ -1351,16 +1372,29 @@ export class SmartMemoryService extends TypertRemoteService {
               pinned: { type: "boolean", description: "置顶：永不自动遗忘，检索/索引优先。" },
               tags: { type: "string", description: "逗号分隔的标签；省略则自动分析填入（领域/系统/主题）。" },
               volatile: { type: "boolean", description: "标记时效性内容（实测数据、占用率、版本状态）：检索时会提示重新核实。" },
+              device: {
+                type: "string",
+                enum: ["win", "linux", "mac", "nas", "android"],
+                description:
+                  "这条结论只在哪一端成立（多端用户必填）：自动追加 dev-<device> 标签，跨端检索时用来区分机器。",
+              },
               reason: { type: "string", description: "本次修改的原因，会记入修订记录（如“用户已清理过”“换了路径”）。" },
             },
             output: TEXT_OUTPUT,
             execute: async (args, exec) => {
               if (!MEMORY_TYPES.includes(String(args.type))) throw new Error("type 必须是 user/feedback/reference/project/other");
-              const project = resolveToolProject(exec, args.project);
+              const project = resolveToolProject(exec, args.project, aliasesFor(this._root));
               const tags = String(args.tags || "")
                 .split(/[,，\s]+/)
                 .map((s) => s.trim())
                 .filter(Boolean);
+              const device = String(args.device || "")
+                .trim()
+                .toLowerCase();
+              if (device) {
+                const devTag = `dev-${device}`;
+                if (!tags.includes(devTag)) tags.push(devTag);
+              }
               const entry = writeMemory(this._root, {
                 project,
                 name: args.name,
@@ -2414,6 +2448,7 @@ export class SmartMemoryService extends TypertRemoteService {
       saveSettings(this._home, patch);
       this._settings = loadSettings(this._home, this._rowConfig);
       this._root = resolveStorageRoot(this._home, this._settings);
+      resetAliasCache();
       this._secretFilePath = "";
       this.ensureStore();
       const nextSecret = this.secretFile();
@@ -2438,6 +2473,7 @@ export class SmartMemoryService extends TypertRemoteService {
       saveSettings(this._home, { ...structuredClone(DEFAULT_SETTINGS), storageRoot: keepRoot });
       this._settings = loadSettings(this._home, this._rowConfig);
       this._root = resolveStorageRoot(this._home, this._settings);
+      resetAliasCache();
       this._secretFilePath = "";
       this.ensureStore();
       this.relocateSecrets(prevSecret, this.secretFile());
