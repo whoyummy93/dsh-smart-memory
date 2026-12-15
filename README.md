@@ -103,7 +103,10 @@ Host 半要用两个 **DSH 自带的包**：`@deepseek-ai/dsh-tools`（工具定
 - 会话省略 `project` 参数时，插件先查这张表，再退回 basename 推导。
 - 文件不存在或格式坏了不报错，只是回到旧行为；缓存 5 秒，改完不用重启。
 - `memory_save` 新增 `device` 参数（`win` / `linux` / `mac` / `nas` / `android`）：
-  只在一台机器成立的结论传上它，插件会自动追加 `dev-<device>` 标签。
+  只在一台机器成立的结论传上它，插件会给名称补端前缀（`NAS-` / `WIN-` / `MAC-` /
+  `LINUX-` / `ANDROID-`）并追加 `dev-<device>` 标签。命名统一成 `<端>-<主题>`，
+  例如 `NAS-maibot`、`WIN-teac-asio`；跨端通用的用 `ALL-`（如 `ALL-四端路径对照`），
+  专题保持 `专题-` 前缀。
 
 标签写入也改了：`tags: a, b` 保持裸标量，不再整体加引号——否则 Obsidian 会把 `"a, b"` 当成
 一个标签，标签视图和检索都会坏掉。

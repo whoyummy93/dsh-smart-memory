@@ -210,6 +210,26 @@ await check("memory_save tool resolves the project from the session cwd", async 
   assert.ok(listed.items.some((i) => i.name === "工具写入"), JSON.stringify(listed.items.map((i) => i.name)));
 });
 
+await check("memory_save 的 device 参数自动补端前缀与 dev 标签", async () => {
+  const tool = tools.get("memory_save");
+  const saved = await tool.execute(
+    { name: "maibot-部署", description: "NAS 上的机器人", type: "reference", body: "跑在 NAS。", project: "demo", device: "nas" },
+    exec,
+  );
+  assert.match(saved.text, /NAS-maibot-部署/);
+  const listed = value(await service.list({ project: "demo" }));
+  const hit = listed.items.find((i) => i.name === "NAS-maibot-部署");
+  assert.ok(hit, JSON.stringify(listed.items.map((i) => i.name)));
+  assert.ok((hit.tags || []).includes("dev-nas"), JSON.stringify(hit.tags));
+  // 已带端前缀时不再重复加
+  const again = await tool.execute(
+    { name: "WIN-teac-asio", description: "音频", type: "reference", body: "x", project: "demo", device: "win" },
+    exec,
+  );
+  assert.match(again.text, /WIN-teac-asio/);
+  assert.doesNotMatch(again.text, /WIN-WIN-/);
+});
+
 await check("archive / restore / deleteMemory behave transitively", async () => {
   const archived = value(await service.archive({ id: id("工具写入") }));
   assert.equal(archived.archived, 1);

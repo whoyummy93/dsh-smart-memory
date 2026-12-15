@@ -1376,7 +1376,7 @@ export class SmartMemoryService extends TypertRemoteService {
                 type: "string",
                 enum: ["win", "linux", "mac", "nas", "android"],
                 description:
-                  "这条结论只在哪一端成立（多端用户必填）：自动追加 dev-<device> 标签，跨端检索时用来区分机器。",
+                  "这条结论只在哪一端成立（多端用户必填）：名字自动补 NAS-/WIN-/MAC-/LINUX-/ANDROID- 前缀，并追加 dev-<device> 标签。",
               },
               reason: { type: "string", description: "本次修改的原因，会记入修订记录（如“用户已清理过”“换了路径”）。" },
             },
@@ -1391,13 +1391,19 @@ export class SmartMemoryService extends TypertRemoteService {
               const device = String(args.device || "")
                 .trim()
                 .toLowerCase();
+              /* 端前缀是跨端可读的名字约定：NAS-maibot、WIN-teac-asio、ALL-四端路径对照。
+               * 传了 device 就自动补齐，已带前缀的保持原样。 */
+              let name = String(args.name || "").trim();
               if (device) {
                 const devTag = `dev-${device}`;
                 if (!tags.includes(devTag)) tags.push(devTag);
+                if (!/^(NAS|WIN|MAC|LINUX|ALL|ANDROID)-/i.test(name)) {
+                  name = `${device.toUpperCase()}-${name}`;
+                }
               }
               const entry = writeMemory(this._root, {
                 project,
-                name: args.name,
+                name,
                 description: args.description,
                 type: args.type,
                 body: args.body,
